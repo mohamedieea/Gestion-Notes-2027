@@ -244,8 +244,11 @@
       if (col === "cc3") currentStudent.notes[sem].tp = moyenne;
 
       await sauvegarderBaseDonnees();
-      document.getElementById("quiz-container").style.display = "none";
-      afficherInterfaceEleve();
+      setTimeout(() => {
+        document.getElementById("quiz-frame").src = "about:blank";
+        document.getElementById("quiz-container").style.display = "none";
+        afficherInterfaceEleve();
+      }, 400);
     });
 
     document.getElementById("massar-input").addEventListener("keydown", function(e) {
