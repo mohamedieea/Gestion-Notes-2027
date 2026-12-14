@@ -1,104 +1,514 @@
 import os
-import json
+import shutil
+from pathlib import Path
 
-def setup_online_apk():
-    print("--- Configuration de l'APK connecté à GitHub Pages ---")
+def backup_file(path: Path):
+    if path.exists():
+        bak = path.with_suffix(path.suffix + ".bak_quiz")
+        shutil.copy2(path, bak)
+        print(f"📦 Sauvegarde créée : {bak}")
 
-    # 1. Créer un dossier www minimal (requis par Capacitor lors du build)
-    os.makedirs("www", exist_ok=True)
-    with open(os.path.join("www", "index.html"), "w", encoding="utf-8") as f:
-        f.write("<!DOCTYPE html><html><body>Chargement de Gestion Notes...</body></html>")
+def update_index_html():
+    p = Path("index.html")
+    if not p.exists():
+        print("❌ index.html introuvable !")
+        return
+    backup_file(p)
+    html = p.read_text(encoding="utf-8")
 
-    # 2. Créer package.json
-    package_data = {
-        "name": "gestion-notes",
-        "version": "1.0.0",
-        "description": "Application Gestion des Notes",
-        "main": "index.html",
-        "dependencies": {
-            "@capacitor/android": "^6.0.0",
-            "@capacitor/cli": "^6.0.0",
-            "@capacitor/core": "^6.0.0"
-        }
+    # 1. Ajouter le bouton Espace Élève dans l'écran d'authentification
+    auth_target = '<p id="pwd-error" style="color:#f87171; margin:0;"></p>'
+    auth_addon = '''<p id="pwd-error" style="color:#f87171; margin:0;"></p>
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid #374151; text-align:center;">
+      <a href="eleve.html" style="display:inline-block; padding:9px 18px; border-radius:6px; background:#10b981; color:#fff; text-decoration:none; font-weight:bold;">
+        🎓 Espace Élève (Auto-évaluation / Quiz)
+      </a>
+    </div>'''
+    if "eleve.html" not in html and auth_target in html:
+        html = html.replace(auth_target, auth_addon, 1)
+
+    # 2. Ajouter le bouton de navigation dans la barre latérale
+    nav_target = '<button class="nav-btn" data-tab="params">'
+    nav_addon = '''<button class="nav-btn" data-tab="quiz-admin">
+          <span class="nav-icon">🎯</span>
+          <span>Auto-évaluation (Quiz)</span>
+        </button>
+        <button class="nav-btn" data-tab="params">'''
+    if 'data-tab="quiz-admin"' not in html and nav_target in html:
+        html = html.replace(nav_target, nav_addon, 1)
+
+    # 3. Ajouter la section de paramétrage du Quiz pour le professeur
+    section_target = '</section>\n    </main>'
+    quiz_section = '''</section>
+
+      <!-- 8. GESTION AUTO-ÉVALUATION / QUIZ (PROF) -->
+      <section id="tab-quiz-admin" class="tab-panel">
+        <header class="view-header">
+          <h2>🎯 Gestion de l'Auto-évaluation &amp; Quiz Élèves</h2>
+          <p class="view-subtitle">Activer/masquer l'évaluation, planifier les dates/heures et choisir la colonne cible des notes (moyenne de 3 essais).</p>
+        </header>
+
+        <div class="card">
+          <form id="form-quiz-admin" class="ctk-form" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
+            <div class="form-row">
+              <label for="qa-active">État de l'évaluation :</label>
+              <select id="qa-active" class="ctk-select">
+                <option value="true">🟢 Activée (Visible aux élèves)</option>
+                <option value="false">🔴 Masquée (Fermée)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="qa-titre">Titre de l'évaluation :</label>
+              <input type="text" id="qa-titre" class="ctk-input" value="Auto-évaluation Informatique (TC)" required />
+            </div>
+
+            <div class="form-row">
+              <label for="qa-semestre">Semestre cible :</label>
+              <select id="qa-semestre" class="ctk-select">
+                <option value="S1">Semestre 1 (S1)</option>
+                <option value="S2">Semestre 2 (S2)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="qa-colonne">Colonne cible des notes :</label>
+              <select id="qa-colonne" class="ctk-select">
+                <option value="activite">Activité (0.25)</option>
+                <option value="cc1">C1 (Contrôle 1)</option>
+                <option value="cc2">C2 (Contrôle 2)</option>
+                <option value="cahier">Cahier</option>
+                <option value="cc3">C3 (TP1)</option>
+                <option value="cc4">C4 (TP2)</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <label for="qa-date-debut">Date &amp; Heure d'ouverture :</label>
+              <input type="datetime-local" id="qa-date-debut" class="ctk-input" />
+            </div>
+
+            <div class="form-row">
+              <label for="qa-date-fin">Date &amp; Heure de fermeture :</label>
+              <input type="datetime-local" id="qa-date-fin" class="ctk-input" />
+            </div>
+
+            <div class="form-row">
+              <label for="qa-max-essais">Nombre maximum d'essais :</label>
+              <input type="number" id="qa-max-essais" class="ctk-input" min="1" max="5" value="3" />
+            </div>
+
+            <div class="form-row">
+              <label for="qa-lien-quiz">Lien ou fichier du Quiz :</label>
+              <input type="text" id="qa-lien-quiz" class="ctk-input" value="systeme/index_2.html" placeholder="Ex: systeme/index_2.html" />
+            </div>
+
+            <div style="grid-column: 1 / -1; display:flex; gap:10px; align-items:center; margin-top:8px;">
+              <button type="submit" class="btn-primary">💾 Enregistrer et synchroniser (Cloud + Local)</button>
+              <a href="eleve.html" target="_blank" class="btn-outline" style="text-decoration:none;">👁️ Aperçu page Élève</a>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>'''
+    if 'id="tab-quiz-admin"' not in html and section_target in html:
+        html = html.replace(section_target, quiz_section, 1)
+
+    p.write_text(html, encoding="utf-8")
+    print("✅ index.html mis à jour.")
+
+def update_data_js():
+    p = Path("js/data.js")
+    if not p.exists():
+        print("❌ js/data.js introuvable !")
+        return
+    backup_file(p)
+    content = p.read_text(encoding="utf-8")
+
+    if "quiz_config" not in content:
+        content = content.replace(
+            "cahier_journal: parsed.cahier_journal || []",
+            "cahier_journal: parsed.cahier_journal || [],\n          quiz_config: parsed.quiz_config || {}"
+        )
+        content = content.replace(
+            "cahier_journal: [],",
+            "cahier_journal: [],\n      quiz_config: {},"
+        )
+        content = content.replace(
+            "massar_meta: cloudState.massar_meta || {}",
+            "massar_meta: cloudState.massar_meta || {},\n            quiz_config: cloudState.quiz_config || {}"
+        )
+        p.write_text(content, encoding="utf-8")
+        print("✅ js/data.js mis à jour.")
+
+def update_app_js():
+    p = Path("js/app.js")
+    if not p.exists():
+        print("❌ js/app.js introuvable !")
+        return
+    backup_file(p)
+    content = p.read_text(encoding="utf-8")
+
+    # 1. Ajout de l'écouteur d'événement du formulaire quiz-admin
+    target_reset = 'document.getElementById("btn-reset-demo").addEventListener("click", () => {'
+    quiz_bind = '''// ==================== 8. GESTION AUTO-ÉVALUATION (PROF) ====================
+    const formQuizAdmin = document.getElementById("form-quiz-admin");
+    if (formQuizAdmin) {
+      formQuizAdmin.addEventListener("submit", (e) => {
+        e.preventDefault();
+        this.store.state.quiz_config = {
+          active: document.getElementById("qa-active").value === "true",
+          titre: document.getElementById("qa-titre").value.trim() || "Auto-évaluation Informatique",
+          semestre: document.getElementById("qa-semestre").value,
+          colonne: document.getElementById("qa-colonne").value,
+          date_debut: document.getElementById("qa-date-debut").value,
+          date_fin: document.getElementById("qa-date-fin").value,
+          max_essais: parseInt(document.getElementById("qa-max-essais").value, 10) || 3,
+          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index_2.html"
+        };
+        this.store.save();
+        this.showToast("✅ Paramètres de l'auto-évaluation enregistrés et synchronisés.");
+      });
     }
-    with open("package.json", "w", encoding="utf-8") as f:
-        json.dump(package_data, f, indent=2)
 
-    # 3. Configurer capacitor.config.json avec le lien GitHub Pages exact
-    config = {
-        "appId": "com.gestion.notes",
-        "appName": "Gestion Notes",
-        "webDir": "www",
-        "bundledWebRuntime": False,
-        "server": {
-            "url": "https://mohamedieea.github.io/Gestion_Notes_Web/",
-            "cleartext": True
-        }
+    ''' + target_reset
+
+    if "form-quiz-admin" not in content and target_reset in content:
+        content = content.replace(target_reset, quiz_bind, 1)
+
+    # 2. Appel de renderQuizAdminForm dans refreshAllViews
+    target_refresh = "this.renderParamsForm();"
+    if "this.renderQuizAdminForm();" not in content and target_refresh in content:
+        content = content.replace(target_refresh, "this.renderParamsForm();\n    this.renderQuizAdminForm();", 1)
+
+    # 3. Ajout de la méthode renderQuizAdminForm
+    method_code = '''
+  renderQuizAdminForm() {
+    const qc = this.store.state.quiz_config || {
+      active: false,
+      titre: "Auto-évaluation Informatique (TC)",
+      semestre: "S1",
+      colonne: "activite",
+      date_debut: "",
+      date_fin: "",
+      max_essais: 3,
+      lien_quiz: "systeme/index_2.html"
+    };
+    const elActive = document.getElementById("qa-active");
+    if (!elActive) return;
+    elActive.value = String(!!qc.active);
+    document.getElementById("qa-titre").value = qc.titre || "";
+    document.getElementById("qa-semestre").value = qc.semestre || "S1";
+    document.getElementById("qa-colonne").value = qc.colonne || "activite";
+    document.getElementById("qa-date-debut").value = qc.date_debut || "";
+    document.getElementById("qa-date-fin").value = qc.date_fin || "";
+    document.getElementById("qa-max-essais").value = qc.max_essais || 3;
+    document.getElementById("qa-lien-quiz").value = qc.lien_quiz || "systeme/index_2.html";
+  }
+'''
+    target_class_end = 'document.addEventListener("DOMContentLoaded", () => {\n  window.app = new AppController();\n});'
+    if "renderQuizAdminForm()" not in content and target_class_end in content:
+        content = content.replace(target_class_end, method_code + "\n}\n\n" + target_class_end, 1)
+        # Supprimer la double accolade fermante de la classe si nécessaire
+        content = content.replace(method_code + "\n}\n\n" + target_class_end, method_code + "\n}\n\n" + target_class_end)
+        # Nettoyage propre : insérer juste avant la dernière accolade de AppController
+        content = p.read_text(encoding="utf-8")
+        content = content.replace(target_reset, quiz_bind, 1)
+        content = content.replace(target_refresh, "this.renderParamsForm();\n    this.renderQuizAdminForm();", 1)
+        idx = content.find(target_class_end)
+        if idx != -1:
+            last_brace = content.rfind("}", 0, idx)
+            content = content[:last_brace] + method_code + "\n}\n\n" + content[idx:]
+
+    p.write_text(content, encoding="utf-8")
+    print("✅ js/app.js mis à jour.")
+
+def update_scorm_js():
+    # Cherche systeme/javascript/scorm.js ou système/javascript/scorm.js
+    candidates = [
+        Path("systeme/javascript/scorm.js"),
+        Path("système/javascript/scorm.js"),
+        Path("javascript/scorm.js")
+    ]
+    scorm_path = next((c for c in candidates if c.exists()), None)
+    if not scorm_path:
+        print("⚠️ scorm.js introuvable (vérifiez que le dossier 'systeme' est bien copié à la racine).")
+        return
+
+    backup_file(scorm_path)
+    content = scorm_path.read_text(encoding="utf-8")
+
+    bridge_code = '''
+// === PONT AUTOMATIQUE VERS PAGE ÉLÈVE (eleve.html) ===
+var scoreDejaTransmis = false;
+var _origSetScormScore = typeof SetScormScore === "function" ? SetScormScore : null;
+
+function SetScormScore(score) {
+  if (typeof score !== "undefined" && score !== null) {
+    if (!scoreDejaTransmis && window.parent && window.parent !== window) {
+      var noteSur20 = (typeof N_T !== "undefined" && N_T > 0)
+        ? +((parseFloat(N_F) / parseFloat(N_T)) * 20).toFixed(2)
+        : +((parseFloat(score) / 100) * 20).toFixed(2);
+      noteSur20 = Math.max(0, Math.min(20, noteSur20));
+      scoreDejaTransmis = true;
+      window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
     }
-    with open("capacitor.config.json", "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
+  }
+  if (_origSetScormScore) {
+    return _origSetScormScore.apply(this, arguments);
+  }
+}
+'''
+    if "QUIZ_RESULT" not in content:
+        content = content + "\n" + bridge_code
+        scorm_path.write_text(content, encoding="utf-8")
+        print(f"✅ {scorm_path} mis à jour avec le pont postMessage.")
 
-    # 4. Créer .gitignore
-    gitignore_content = """node_modules/
-android/
-.DS_Store
-*.bak
-"""
-    with open(".gitignore", "w", encoding="utf-8") as f:
-        f.write(gitignore_content)
+def create_eleve_html():
+    eleve_html = '''<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Espace Élève — Lycée Ibn Al-Yassamine</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body { margin: 0; background: #0f172a; color: #1e293b; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .box { background: #fff; width: 100%; max-width: 860px; border-radius: 12px; padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
+    .header { background: #1e3a8a; color: #fff; padding: 14px 18px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .header h2 { margin: 0; font-size: 1.15rem; }
+    .btn { padding: 10px 18px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.95rem; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-red { background: #ef4444; color: #fff; }
+    .input-field { width: 100%; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 1rem; margin-top: 6px; }
+    .alert { padding: 12px 15px; border-radius: 8px; margin: 14px 0; font-weight: 600; }
+    .alert-warn { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; }
+    .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #22c55e; }
+    .notes-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin: 14px 0; }
+    .note-pill { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; text-align: center; }
+    .note-pill small { display: block; color: #64748b; font-weight: bold; }
+    .note-pill strong { font-size: 1.15rem; color: #0f172a; }
+    iframe { width: 100%; height: 600px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div id="login-view" style="max-width:400px; margin:auto; text-align:center;">
+      <h2 style="color:#1e3a8a; margin-top:0;">🎓 Espace Élève — Informatique</h2>
+      <p style="color:#64748b; font-size:0.9rem;">Lycée Ibn Al-Yassamine | Année 2026/2027</p>
+      <div style="text-align:left; margin:16px 0;">
+        <label style="font-weight:600;">Code Massar (Mot de passe) :</label>
+        <input type="text" id="massar-input" class="input-field" placeholder="Ex: C171058699" autocomplete="off" />
+      </div>
+      <button class="btn btn-blue" style="width:100%;" onclick="seConnecterEleve()">Entrer</button>
+      <p id="login-status" style="color:#dc2626; font-weight:600; margin-top:12px;"></p>
+      <div style="margin-top:16px;">
+        <a href="index.html" style="color:#64748b; font-size:0.85rem; text-decoration:none;">← Accès Enseignant</a>
+      </div>
+    </div>
 
-    # 5. Créer le workflow GitHub Actions (.github/workflows/build-apk.yml)
-    os.makedirs(os.path.join(".github", "workflows"), exist_ok=True)
-    workflow_yml = """name: Build Android APK
+    <div id="student-view" style="display:none;">
+      <div class="header">
+        <div>
+          <h2 id="st-fullname">Élève</h2>
+          <small id="st-meta" style="color:#dbeafe;"></small>
+        </div>
+        <button class="btn btn-red" onclick="location.reload()">Quitter</button>
+      </div>
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+      <div class="notes-bar" id="st-notes-bar"></div>
+      <div id="eval-status-zone"></div>
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      <div id="quiz-container" style="display:none;">
+        <iframe id="quiz-frame" src=""></iframe>
+      </div>
+    </div>
+  </div>
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
+  <script>
+    const STORAGE_KEY = "gestion_notes_ibn_alyassamine_v8";
+    const SUPABASE_URL = "https://jvmvzmexysifivrlmqfm.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_dSf-6hXaFtJXB6eOC6EUsQ_uHxbYnB6";
+    const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
+    let appState = null;
+    let currentClass = "";
+    let currentStudent = null;
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
+    async function chargerBaseDonnees() {
+      try {
+        const { data } = await sbClient
+          .from("parametres")
+          .select("valeur")
+          .eq("cle", "etat_gestion_notes")
+          .maybeSingle();
+        if (data && data.valeur) {
+          appState = JSON.parse(data.valeur);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          return;
+        }
+      } catch (e) {
+        console.warn("Mode hors-ligne localStorage :", e);
+      }
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) appState = JSON.parse(raw);
+    }
 
-      - name: Add Android platform and sync
-        run: |
-          npx cap add android
-          npx cap sync android
+    async function sauvegarderBaseDonnees() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      try {
+        await sbClient.from("parametres").upsert({
+          cle: "etat_gestion_notes",
+          valeur: JSON.stringify(appState)
+        });
+      } catch (e) {
+        console.error("Erreur sync Supabase :", e);
+      }
+    }
 
-      - name: Build Debug APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+    async function seConnecterEleve() {
+      const status = document.getElementById("login-status");
+      const code = document.getElementById("massar-input").value.trim().toUpperCase();
+      if (!code) {
+        status.textContent = "Veuillez saisir votre Code Massar.";
+        return;
+      }
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-"""
-    workflow_path = os.path.join(".github", "workflows", "build-apk.yml")
-    with open(workflow_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(workflow_yml)
+      status.style.color = "#2563eb";
+      status.textContent = "Vérification en cours...";
+      await chargerBaseDonnees();
 
-    print("Configuration terminée ! Lancez maintenant Commit et Push sur GitHub Desktop.")
+      if (!appState || !appState.students) {
+        status.style.color = "#dc2626";
+        status.textContent = "Base de données des classes introuvable.";
+        return;
+      }
+
+      for (const [cls, list] of Object.entries(appState.students)) {
+        if (!Array.isArray(list)) continue;
+        const found = list.find((s) => (s.matricule || "").trim().toUpperCase() === code);
+        if (found) {
+          currentClass = cls;
+          currentStudent = found;
+          afficherInterfaceEleve();
+          return;
+        }
+      }
+
+      status.style.color = "#dc2626";
+      status.textContent = "Code Massar introuvable.";
+    }
+
+    function afficherInterfaceEleve() {
+      document.getElementById("login-view").style.display = "none";
+      document.getElementById("student-view").style.display = "block";
+
+      const qc = appState.quiz_config || { active: false, semestre: "S1", colonne: "activite", max_essais: 3 };
+      const sem = qc.semestre || "S1";
+      const notes = (currentStudent.notes && currentStudent.notes[sem]) || {};
+
+      document.getElementById("st-fullname").textContent = `👋 ${currentStudent.nom}`;
+      document.getElementById("st-meta").textContent = `Classe : ${currentClass} | Code Massar : ${currentStudent.matricule} | Semestre : ${sem}`;
+
+      const cols = [
+        { k: "cc1", l: "C1" }, { k: "cc2", l: "C2" }, { k: "activite", l: "Activité" },
+        { k: "cahier", l: "Cahier" }, { k: "cc3", l: "C3 (TP1)" }, { k: "cc4", l: "C4 (TP2)" }
+      ];
+      document.getElementById("st-notes-bar").innerHTML = cols.map(c => `
+        <div class="note-pill"><small>${c.l}</small><strong>${notes[c.k] !== "" && notes[c.k] !== undefined ? notes[c.k] : "-"}</strong></div>
+      `).join("");
+
+      const zone = document.getElementById("eval-status-zone");
+      const now = new Date();
+      const debut = qc.date_debut ? new Date(qc.date_debut) : null;
+      const fin = qc.date_fin ? new Date(qc.date_fin) : null;
+
+      if (!qc.active) {
+        zone.innerHTML = `<div class="alert alert-warn">⏸️ Aucune auto-évaluation n'est activée par le professeur actuellement.</div>`;
+        return;
+      }
+      if (debut && now < debut) {
+        zone.innerHTML = `<div class="alert alert-warn">⏳ L'évaluation « ${qc.titre} » ouvrira le ${debut.toLocaleString("fr-FR")}.</div>`;
+        return;
+      }
+      if (fin && now > fin) {
+        zone.innerHTML = `<div class="alert alert-warn">🔒 L'évaluation « ${qc.titre} » est terminée depuis le ${fin.toLocaleString("fr-FR")}.</div>`;
+        return;
+      }
+
+      if (!currentStudent.quiz_essais) currentStudent.quiz_essais = [];
+      const maxEssais = qc.max_essais || 3;
+      const essaisFaits = currentStudent.quiz_essais.length;
+      const moyenneActuelle = essaisFaits > 0
+        ? (currentStudent.quiz_essais.reduce((a, b) => a + b, 0) / essaisFaits).toFixed(2)
+        : "-";
+
+      if (essaisFaits >= maxEssais) {
+        zone.innerHTML = `<div class="alert alert-ok">✅ Vous avez terminé vos ${maxEssais} essais (${currentStudent.quiz_essais.join(" ; ")}). Note moyenne enregistrée : <strong>${moyenneActuelle} / 20</strong>.</div>`;
+        return;
+      }
+
+      zone.innerHTML = `
+        <div class="alert alert-ok" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            🎯 <strong>${qc.titre}</strong><br/>
+            <small>Essais utilisés : ${essaisFaits} / ${maxEssais} | Moyenne actuelle : ${moyenneActuelle}/20</small>
+          </div>
+          <button class="btn btn-green" onclick="demarrerEvaluation('${qc.lien_quiz || "systeme/index_2.html"}')">
+            Démarrer l'essai N°${essaisFaits + 1}
+          </button>
+        </div>
+      `;
+    }
+
+    function demarrerEvaluation(urlQuiz) {
+      const container = document.getElementById("quiz-container");
+      const frame = document.getElementById("quiz-frame");
+      frame.src = urlQuiz;
+      container.style.display = "block";
+    }
+
+    window.addEventListener("message", async (event) => {
+      if (!event.data || event.data.type !== "QUIZ_RESULT" || !currentStudent) return;
+      const noteObtenue = Math.max(0, Math.min(20, parseFloat(event.data.note) || 0));
+      const qc = appState.quiz_config || {};
+      const maxEssais = qc.max_essais || 3;
+
+      if (!currentStudent.quiz_essais) currentStudent.quiz_essais = [];
+      if (currentStudent.quiz_essais.length >= maxEssais) return;
+
+      currentStudent.quiz_essais.push(noteObtenue);
+      const moyenne = +(currentStudent.quiz_essais.reduce((a, b) => a + b, 0) / currentStudent.quiz_essais.length).toFixed(2);
+
+      const sem = qc.semestre || "S1";
+      const col = qc.colonne || "activite";
+      if (!currentStudent.notes) currentStudent.notes = { S1: {}, S2: {} };
+      if (!currentStudent.notes[sem]) currentStudent.notes[sem] = {};
+      currentStudent.notes[sem][col] = moyenne;
+      if (col === "cc3") currentStudent.notes[sem].tp = moyenne;
+
+      await sauvegarderBaseDonnees();
+      document.getElementById("quiz-container").style.display = "none";
+      afficherInterfaceEleve();
+    });
+
+    document.getElementById("massar-input").addEventListener("keydown", function(e) {
+      if (e.key === "Enter") { e.preventDefault(); seConnecterEleve(); }
+    });
+  </script>
+</body>
+</html>
+'''
+    Path("eleve.html").write_text(eleve_html, encoding="utf-8")
+    print("✅ eleve.html créé avec succès.")
 
 if __name__ == "__main__":
-    setup_online_apk()
+    print("=== Intégration automatique de l'Auto-évaluation ===")
+    update_index_html()
+    update_data_js()
+    update_app_js()
+    update_scorm_js()
+    create_eleve_html()
+    print("\n🎉 Terminé ! Vous pouvez maintenant tester avec un serveur local (ex: python -m http.server 8000).")
