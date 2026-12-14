@@ -695,7 +695,7 @@ Voulez-vous MODIFIER cette séance existante ?`
           date_debut: document.getElementById("qa-date-debut").value,
           date_fin: document.getElementById("qa-date-fin").value,
           max_essais: parseInt(document.getElementById("qa-max-essais").value, 10) || 3,
-          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index_2.html"
+          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index.html"
         };
         this.store.save();
         this.showToast("✅ Paramètres de l'auto-évaluation enregistrés et synchronisés.");

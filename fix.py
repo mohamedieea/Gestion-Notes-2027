@@ -1,45 +1,91 @@
-import os
 import shutil
 from pathlib import Path
+
+# Dossiers cibles : racine (.) et sous-dossier (www)
+ROOT_DIRS = [Path("."), Path("www")]
+
 
 def backup_file(path: Path):
     if path.exists():
         bak = path.with_suffix(path.suffix + ".bak_quiz")
-        shutil.copy2(path, bak)
-        print(f"📦 Sauvegarde créée : {bak}")
+        if not bak.exists():
+            shutil.copy2(path, bak)
+            print(f"📦 Sauvegarde : {bak}")
 
-def update_index_html():
-    p = Path("index.html")
+
+def update_scorm_js():
+    candidates = [
+        Path("www/systeme/javascript/scorm.js"),
+        Path("systeme/javascript/scorm.js"),
+    ]
+    scorm_path = next((c for c in candidates if c.exists()), None)
+    if not scorm_path:
+        print("❌ scorm.js introuvable dans www/systeme/javascript/ ou systeme/javascript/")
+        return
+
+    backup_file(scorm_path)
+    content = scorm_path.read_text(encoding="utf-8")
+
+    bridge_code = """
+// === PONT AUTOMATIQUE VERS PAGE ÉLÈVE (eleve.html) ===
+var scoreDejaTransmis = false;
+var _origSetScormScore = typeof SetScormScore === "function" ? SetScormScore : null;
+
+function SetScormScore(score) {
+  if (typeof score !== "undefined" && score !== null) {
+    if (!scoreDejaTransmis && window.parent && window.parent !== window) {
+      var noteSur20 = (typeof N_T !== "undefined" && N_T > 0)
+        ? +((parseFloat(N_F) / parseFloat(N_T)) * 20).toFixed(2)
+        : +((parseFloat(score) / 100) * 20).toFixed(2);
+      noteSur20 = Math.max(0, Math.min(20, noteSur20));
+      scoreDejaTransmis = true;
+      window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
+    }
+  }
+  if (_origSetScormScore) {
+    return _origSetScormScore.apply(this, arguments);
+  }
+}
+"""
+    if "QUIZ_RESULT" not in content:
+        content = content + "\n" + bridge_code
+        scorm_path.write_text(content, encoding="utf-8")
+        print(f"✅ Pont postMessage ajouté dans : {scorm_path}")
+    else:
+        print(f"ℹ️ Pont déjà présent dans : {scorm_path}")
+
+
+def update_index_html(base_dir: Path):
+    p = base_dir / "index.html"
     if not p.exists():
-        print("❌ index.html introuvable !")
         return
     backup_file(p)
     html = p.read_text(encoding="utf-8")
 
-    # 1. Ajouter le bouton Espace Élève dans l'écran d'authentification
+    # 1. Bouton Espace Élève sur l'écran d'accueil
     auth_target = '<p id="pwd-error" style="color:#f87171; margin:0;"></p>'
-    auth_addon = '''<p id="pwd-error" style="color:#f87171; margin:0;"></p>
+    auth_addon = """<p id="pwd-error" style="color:#f87171; margin:0;"></p>
     <div style="margin-top:14px; padding-top:12px; border-top:1px solid #374151; text-align:center;">
       <a href="eleve.html" style="display:inline-block; padding:9px 18px; border-radius:6px; background:#10b981; color:#fff; text-decoration:none; font-weight:bold;">
         🎓 Espace Élève (Auto-évaluation / Quiz)
       </a>
-    </div>'''
+    </div>"""
     if "eleve.html" not in html and auth_target in html:
         html = html.replace(auth_target, auth_addon, 1)
 
-    # 2. Ajouter le bouton de navigation dans la barre latérale
+    # 2. Onglet dans la barre latérale
     nav_target = '<button class="nav-btn" data-tab="params">'
-    nav_addon = '''<button class="nav-btn" data-tab="quiz-admin">
+    nav_addon = """<button class="nav-btn" data-tab="quiz-admin">
           <span class="nav-icon">🎯</span>
           <span>Auto-évaluation (Quiz)</span>
         </button>
-        <button class="nav-btn" data-tab="params">'''
+        <button class="nav-btn" data-tab="params">"""
     if 'data-tab="quiz-admin"' not in html and nav_target in html:
         html = html.replace(nav_target, nav_addon, 1)
 
-    # 3. Ajouter la section de paramétrage du Quiz pour le professeur
-    section_target = '</section>\n    </main>'
-    quiz_section = '''</section>
+    # 3. Panneau de configuration Quiz Professeur
+    section_target = "</section>\n    </main>"
+    quiz_section = """</section>
 
       <!-- 8. GESTION AUTO-ÉVALUATION / QUIZ (PROF) -->
       <section id="tab-quiz-admin" class="tab-panel">
@@ -100,7 +146,7 @@ def update_index_html():
 
             <div class="form-row">
               <label for="qa-lien-quiz">Lien ou fichier du Quiz :</label>
-              <input type="text" id="qa-lien-quiz" class="ctk-input" value="systeme/index_2.html" placeholder="Ex: systeme/index_2.html" />
+              <input type="text" id="qa-lien-quiz" class="ctk-input" value="systeme/index.html" placeholder="systeme/index.html" />
             </div>
 
             <div style="grid-column: 1 / -1; display:flex; gap:10px; align-items:center; margin-top:8px;">
@@ -110,17 +156,19 @@ def update_index_html():
           </form>
         </div>
       </section>
-    </main>'''
+    </main>"""
     if 'id="tab-quiz-admin"' not in html and section_target in html:
         html = html.replace(section_target, quiz_section, 1)
 
+    # Corriger éventuellement index_2.html -> index.html s'il existe déjà
+    html = html.replace("systeme/index_2.html", "systeme/index.html")
     p.write_text(html, encoding="utf-8")
-    print("✅ index.html mis à jour.")
+    print(f"✅ Mis à jour : {p}")
 
-def update_data_js():
-    p = Path("js/data.js")
+
+def update_data_js(base_dir: Path):
+    p = base_dir / "js" / "data.js"
     if not p.exists():
-        print("❌ js/data.js introuvable !")
         return
     backup_file(p)
     content = p.read_text(encoding="utf-8")
@@ -139,19 +187,18 @@ def update_data_js():
             "massar_meta: cloudState.massar_meta || {},\n            quiz_config: cloudState.quiz_config || {}"
         )
         p.write_text(content, encoding="utf-8")
-        print("✅ js/data.js mis à jour.")
+        print(f"✅ Mis à jour : {p}")
 
-def update_app_js():
-    p = Path("js/app.js")
+
+def update_app_js(base_dir: Path):
+    p = base_dir / "js" / "app.js"
     if not p.exists():
-        print("❌ js/app.js introuvable !")
         return
     backup_file(p)
     content = p.read_text(encoding="utf-8")
 
-    # 1. Ajout de l'écouteur d'événement du formulaire quiz-admin
     target_reset = 'document.getElementById("btn-reset-demo").addEventListener("click", () => {'
-    quiz_bind = '''// ==================== 8. GESTION AUTO-ÉVALUATION (PROF) ====================
+    quiz_bind = """// ==================== 8. GESTION AUTO-ÉVALUATION (PROF) ====================
     const formQuizAdmin = document.getElementById("form-quiz-admin");
     if (formQuizAdmin) {
       formQuizAdmin.addEventListener("submit", (e) => {
@@ -164,25 +211,23 @@ def update_app_js():
           date_debut: document.getElementById("qa-date-debut").value,
           date_fin: document.getElementById("qa-date-fin").value,
           max_essais: parseInt(document.getElementById("qa-max-essais").value, 10) || 3,
-          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index_2.html"
+          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index.html"
         };
         this.store.save();
         this.showToast("✅ Paramètres de l'auto-évaluation enregistrés et synchronisés.");
       });
     }
 
-    ''' + target_reset
+    """ + target_reset
 
     if "form-quiz-admin" not in content and target_reset in content:
         content = content.replace(target_reset, quiz_bind, 1)
 
-    # 2. Appel de renderQuizAdminForm dans refreshAllViews
     target_refresh = "this.renderParamsForm();"
     if "this.renderQuizAdminForm();" not in content and target_refresh in content:
         content = content.replace(target_refresh, "this.renderParamsForm();\n    this.renderQuizAdminForm();", 1)
 
-    # 3. Ajout de la méthode renderQuizAdminForm
-    method_code = '''
+    method_code = """
   renderQuizAdminForm() {
     const qc = this.store.state.quiz_config || {
       active: false,
@@ -192,7 +237,7 @@ def update_app_js():
       date_debut: "",
       date_fin: "",
       max_essais: 3,
-      lien_quiz: "systeme/index_2.html"
+      lien_quiz: "systeme/index.html"
     };
     const elActive = document.getElementById("qa-active");
     if (!elActive) return;
@@ -203,79 +248,53 @@ def update_app_js():
     document.getElementById("qa-date-debut").value = qc.date_debut || "";
     document.getElementById("qa-date-fin").value = qc.date_fin || "";
     document.getElementById("qa-max-essais").value = qc.max_essais || 3;
-    document.getElementById("qa-lien-quiz").value = qc.lien_quiz || "systeme/index_2.html";
+    document.getElementById("qa-lien-quiz").value = (qc.lien_quiz || "systeme/index.html").replace("index_2.html", "index.html");
   }
-'''
-    target_class_end = 'document.addEventListener("DOMContentLoaded", () => {\n  window.app = new AppController();\n});'
+"""
+    target_class_end = 'document.addEventListener("DOMContentLoaded", () => {'
     if "renderQuizAdminForm()" not in content and target_class_end in content:
-        content = content.replace(target_class_end, method_code + "\n}\n\n" + target_class_end, 1)
-        # Supprimer la double accolade fermante de la classe si nécessaire
-        content = content.replace(method_code + "\n}\n\n" + target_class_end, method_code + "\n}\n\n" + target_class_end)
-        # Nettoyage propre : insérer juste avant la dernière accolade de AppController
-        content = p.read_text(encoding="utf-8")
-        content = content.replace(target_reset, quiz_bind, 1)
-        content = content.replace(target_refresh, "this.renderParamsForm();\n    this.renderQuizAdminForm();", 1)
         idx = content.find(target_class_end)
-        if idx != -1:
-            last_brace = content.rfind("}", 0, idx)
+        last_brace = content.rfind("}", 0, idx)
+        if last_brace != -1:
             content = content[:last_brace] + method_code + "\n}\n\n" + content[idx:]
 
+    content = content.replace("systeme/index_2.html", "systeme/index.html")
     p.write_text(content, encoding="utf-8")
-    print("✅ js/app.js mis à jour.")
+    print(f"✅ Mis à jour : {p}")
 
-def update_scorm_js():
-    # Cherche systeme/javascript/scorm.js ou système/javascript/scorm.js
-    candidates = [
-        Path("systeme/javascript/scorm.js"),
-        Path("système/javascript/scorm.js"),
-        Path("javascript/scorm.js")
-    ]
-    scorm_path = next((c for c in candidates if c.exists()), None)
-    if not scorm_path:
-        print("⚠️ scorm.js introuvable (vérifiez que le dossier 'systeme' est bien copié à la racine).")
+
+def write_eleve_html(base_dir: Path):
+    if not base_dir.exists():
         return
+    p = base_dir / "eleve.html"
+    backup_file(p)
 
-    backup_file(scorm_path)
-    content = scorm_path.read_text(encoding="utf-8")
-
-    bridge_code = '''
-// === PONT AUTOMATIQUE VERS PAGE ÉLÈVE (eleve.html) ===
-var scoreDejaTransmis = false;
-var _origSetScormScore = typeof SetScormScore === "function" ? SetScormScore : null;
-
-function SetScormScore(score) {
-  if (typeof score !== "undefined" && score !== null) {
-    if (!scoreDejaTransmis && window.parent && window.parent !== window) {
-      var noteSur20 = (typeof N_T !== "undefined" && N_T > 0)
-        ? +((parseFloat(N_F) / parseFloat(N_T)) * 20).toFixed(2)
-        : +((parseFloat(score) / 100) * 20).toFixed(2);
-      noteSur20 = Math.max(0, Math.min(20, noteSur20));
-      scoreDejaTransmis = true;
-      window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
-    }
-  }
-  if (_origSetScormScore) {
-    return _origSetScormScore.apply(this, arguments);
-  }
-}
-'''
-    if "QUIZ_RESULT" not in content:
-        content = content + "\n" + bridge_code
-        scorm_path.write_text(content, encoding="utf-8")
-        print(f"✅ {scorm_path} mis à jour avec le pont postMessage.")
-
-def create_eleve_html():
-    eleve_html = '''<!DOCTYPE html>
+    eleve_html = """<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Espace Élève — Lycée Ibn Al-Yassamine</title>
+  <link rel="icon" href="data:," />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    (function () {
+      const SUPABASE_URL = "https://jvmvzmexysifivrlmqfm.supabase.co";
+      const SUPABASE_KEY = "sb_publishable_dSf-6hXaFtJXB6eOC6EUsQ_uHxbYnB6";
+      if (window.supabase && typeof window.supabase.createClient === "function") {
+        const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false }
+        });
+        window.supabaseClient = client;
+        window.supabaseAuthClient = client;
+      }
+    })();
+  </script>
+  <script src="js/supabase-client.js"></script>
   <style>
     * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
     body { margin: 0; background: #0f172a; color: #1e293b; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .box { background: #fff; width: 100%; max-width: 860px; border-radius: 12px; padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
+    .box { background: #fff; width: 100%; max-width: 900px; border-radius: 12px; padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); }
     .header { background: #1e3a8a; color: #fff; padding: 14px 18px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .header h2 { margin: 0; font-size: 1.15rem; }
     .btn { padding: 10px 18px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.95rem; }
@@ -290,7 +309,7 @@ def create_eleve_html():
     .note-pill { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; text-align: center; }
     .note-pill small { display: block; color: #64748b; font-weight: bold; }
     .note-pill strong { font-size: 1.15rem; color: #0f172a; }
-    iframe { width: 100%; height: 600px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 12px; }
+    iframe { width: 100%; height: 620px; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 12px; }
   </style>
 </head>
 <body>
@@ -329,28 +348,22 @@ def create_eleve_html():
 
   <script>
     const STORAGE_KEY = "gestion_notes_ibn_alyassamine_v8";
-    const SUPABASE_URL = "https://jvmvzmexysifivrlmqfm.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_dSf-6hXaFtJXB6eOC6EUsQ_uHxbYnB6";
-    const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
     let appState = null;
     let currentClass = "";
     let currentStudent = null;
 
     async function chargerBaseDonnees() {
-      try {
-        const { data } = await sbClient
-          .from("parametres")
-          .select("valeur")
-          .eq("cle", "etat_gestion_notes")
-          .maybeSingle();
-        if (data && data.valeur) {
-          appState = JSON.parse(data.valeur);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-          return;
+      if (window.SupabaseDB && typeof window.SupabaseDB.fetchParametres === "function") {
+        try {
+          const params = await window.SupabaseDB.fetchParametres();
+          if (params && params.etat_gestion_notes) {
+            appState = JSON.parse(params.etat_gestion_notes);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            return;
+          }
+        } catch (e) {
+          console.warn("Lecture Cloud indisponible, utilisation du cache local :", e);
         }
-      } catch (e) {
-        console.warn("Mode hors-ligne localStorage :", e);
       }
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) appState = JSON.parse(raw);
@@ -358,13 +371,16 @@ def create_eleve_html():
 
     async function sauvegarderBaseDonnees() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      try {
-        await sbClient.from("parametres").upsert({
-          cle: "etat_gestion_notes",
-          valeur: JSON.stringify(appState)
-        });
-      } catch (e) {
-        console.error("Erreur sync Supabase :", e);
+      if (window.SupabaseDB && typeof window.SupabaseDB.setParametre === "function") {
+        try {
+          await window.SupabaseDB.setParametre(
+            "etat_gestion_notes",
+            JSON.stringify(appState),
+            "État complet de l'application Gestion Notes"
+          );
+        } catch (e) {
+          console.error("Erreur sync Supabase :", e);
+        }
       }
     }
 
@@ -399,6 +415,14 @@ def create_eleve_html():
 
       status.style.color = "#dc2626";
       status.textContent = "Code Massar introuvable.";
+    }
+
+    function normaliserLienQuiz(lien) {
+      let url = (lien || "").trim();
+      if (!url || url === "index.html" || url === "index_2.html" || url === "systeme/index_2.html") {
+        return "systeme/index.html";
+      }
+      return url;
     }
 
     function afficherInterfaceEleve() {
@@ -450,13 +474,14 @@ def create_eleve_html():
         return;
       }
 
+      const lienFinal = normaliserLienQuiz(qc.lien_quiz);
       zone.innerHTML = `
         <div class="alert alert-ok" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div>
             🎯 <strong>${qc.titre}</strong><br/>
             <small>Essais utilisés : ${essaisFaits} / ${maxEssais} | Moyenne actuelle : ${moyenneActuelle}/20</small>
           </div>
-          <button class="btn btn-green" onclick="demarrerEvaluation('${qc.lien_quiz || "systeme/index_2.html"}')">
+          <button class="btn btn-green" onclick="demarrerEvaluation('${lienFinal}')">
             Démarrer l'essai N°${essaisFaits + 1}
           </button>
         </div>
@@ -500,15 +525,18 @@ def create_eleve_html():
   </script>
 </body>
 </html>
-'''
-    Path("eleve.html").write_text(eleve_html, encoding="utf-8")
-    print("✅ eleve.html créé avec succès.")
+"""
+    p.write_text(eleve_html, encoding="utf-8")
+    print(f"✅ Écrit : {p}")
+
 
 if __name__ == "__main__":
-    print("=== Intégration automatique de l'Auto-évaluation ===")
-    update_index_html()
-    update_data_js()
-    update_app_js()
+    print("=== Intégration automatique dans racine (.) et (www/) ===")
     update_scorm_js()
-    create_eleve_html()
-    print("\n🎉 Terminé ! Vous pouvez maintenant tester avec un serveur local (ex: python -m http.server 8000).")
+    for d in ROOT_DIRS:
+        if d.exists():
+            update_index_html(d)
+            update_data_js(d)
+            update_app_js(d)
+            write_eleve_html(d)
+    print("\n🎉 Terminé ! Pensez à pousser les changements sur GitHub Desktop (Commit + Push).")

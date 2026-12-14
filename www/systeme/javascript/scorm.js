@@ -632,3 +632,24 @@ function escapeSco(unsafe){
 	
 }
 
+
+
+// === PONT AUTOMATIQUE VERS PAGE ÉLÈVE (eleve.html) ===
+var scoreDejaTransmis = false;
+var _origSetScormScore = typeof SetScormScore === "function" ? SetScormScore : null;
+
+function SetScormScore(score) {
+  if (typeof score !== "undefined" && score !== null) {
+    if (!scoreDejaTransmis && window.parent && window.parent !== window) {
+      var noteSur20 = (typeof N_T !== "undefined" && N_T > 0)
+        ? +((parseFloat(N_F) / parseFloat(N_T)) * 20).toFixed(2)
+        : +((parseFloat(score) / 100) * 20).toFixed(2);
+      noteSur20 = Math.max(0, Math.min(20, noteSur20));
+      scoreDejaTransmis = true;
+      window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
+    }
+  }
+  if (_origSetScormScore) {
+    return _origSetScormScore.apply(this, arguments);
+  }
+}

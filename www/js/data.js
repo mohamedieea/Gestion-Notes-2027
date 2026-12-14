@@ -132,7 +132,8 @@ class DataStore {
               ? parsed.dictionnaire_seances
               : [...DEFAULT_DICTIONNAIRE_SEANCES],
           students: parsed.students || {},
-          cahier_journal: parsed.cahier_journal || []
+          cahier_journal: parsed.cahier_journal || [],
+          quiz_config: parsed.quiz_config || {}
         };
       }
     } catch (e) {
@@ -293,7 +294,8 @@ class DataStore {
                 : [...DEFAULT_DICTIONNAIRE_SEANCES],
             students: cloudState.students || {},
             cahier_journal: cloudState.cahier_journal || [],
-            massar_meta: cloudState.massar_meta || {}
+            massar_meta: cloudState.massar_meta || {},
+            quiz_config: cloudState.quiz_config || {}
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
           return true;

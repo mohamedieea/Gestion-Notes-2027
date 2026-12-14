@@ -682,6 +682,26 @@ Voulez-vous MODIFIER cette séance existante ?`
       e.target.value = "";
     });
 
+    // ==================== 8. GESTION AUTO-ÉVALUATION (PROF) ====================
+    const formQuizAdmin = document.getElementById("form-quiz-admin");
+    if (formQuizAdmin) {
+      formQuizAdmin.addEventListener("submit", (e) => {
+        e.preventDefault();
+        this.store.state.quiz_config = {
+          active: document.getElementById("qa-active").value === "true",
+          titre: document.getElementById("qa-titre").value.trim() || "Auto-évaluation Informatique",
+          semestre: document.getElementById("qa-semestre").value,
+          colonne: document.getElementById("qa-colonne").value,
+          date_debut: document.getElementById("qa-date-debut").value,
+          date_fin: document.getElementById("qa-date-fin").value,
+          max_essais: parseInt(document.getElementById("qa-max-essais").value, 10) || 3,
+          lien_quiz: document.getElementById("qa-lien-quiz").value.trim() || "systeme/index.html"
+        };
+        this.store.save();
+        this.showToast("✅ Paramètres de l'auto-évaluation enregistrés et synchronisés.");
+      });
+    }
+
     document.getElementById("btn-reset-demo").addEventListener("click", () => {
       if (confirm("Réinitialiser avec 10 classes vierges (TCSF-1 à TCSF-10) ?")) {
         this.store.reset();
@@ -706,6 +726,7 @@ Voulez-vous MODIFIER cette séance existante ?`
     this.renderTpRoomGrid();
     this.renderStats();
     this.renderParamsForm();
+    this.renderQuizAdminForm();
   }
 
   syncCahierDateMode() {
