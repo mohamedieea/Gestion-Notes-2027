@@ -149,7 +149,7 @@
     function normaliserLienQuiz(lien) {
       let url = (lien || "").trim();
       if (!url || url === "index.html" || url === "index_2.html" || url === "systeme/index_2.html") {
-        return "systeme/index.html";
+        return "www/systeme/index.html";
       }
       return url;
     }
