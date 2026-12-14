@@ -637,11 +637,13 @@ function escapeSco(unsafe){
 
 
 
+
 // === PONT AUTOMATIQUE VERS PAGE ?L?VE ===
 var scoreDejaTransmis = false;
 function _envoyerNoteEleve(score) {
   var totalQuestions = (typeof N_T !== "undefined") ? parseFloat(N_T) : 0;
   var scoreNum = parseFloat(score);
+  console.log("[SCORM BRIDGE] Appel score:", score, "N_F:", typeof N_F !== "undefined" ? N_F : "N/A", "N_T:", totalQuestions);
   if (isNaN(scoreNum) && totalQuestions <= 0) {
     return;
   }
@@ -652,7 +654,7 @@ function _envoyerNoteEleve(score) {
     if (isNaN(noteSur20)) return;
     noteSur20 = Math.max(0, Math.min(20, noteSur20));
     scoreDejaTransmis = true;
-    console.log("[BRIDGE] Envoi note a eleve.html :", noteSur20, "/ 20");
+    console.log("[SCORM BRIDGE] Envoi QUIZ_RESULT -> note:", noteSur20);
     window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
   }
 }
