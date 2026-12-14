@@ -663,3 +663,48 @@ function _envoyerNoteEleve(score, source) {
     window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
   }
 }
+
+
+// === PONT AUTOMATIQUE VERS PAGE ÉLÈVE ===
+var _dernierScoreEnvoye = null;
+var _horodatageEnvoi = 0;
+
+function _envoyerNoteEleve(score, origine) {
+  if (!window.parent || window.parent === window) return;
+
+  var totalQ = (typeof N_T !== "undefined") ? parseFloat(N_T) : 0;
+  var bonnes = (typeof N_F !== "undefined") ? parseFloat(N_F) : NaN;
+  var scoreNum = parseFloat(score);
+
+  // Ignorer uniquement un appel initial vide avant toute question
+  if (origine === "score" && isNaN(scoreNum) && totalQ <= 0) return;
+
+  var noteSur20 = 0;
+  if (totalQ > 0 && !isNaN(bonnes)) {
+    noteSur20 = +((bonnes / totalQ) * 20).toFixed(2);
+  } else if (!isNaN(scoreNum)) {
+    noteSur20 = scoreNum <= 20 ? +scoreNum.toFixed(2) : +((scoreNum / 100) * 20).toFixed(2);
+  }
+
+  noteSur20 = Math.max(0, Math.min(20, noteSur20));
+
+  // Eviter les doublons identiques dans les 2 secondes
+  var maintenant = Date.now();
+  if (_dernierScoreEnvoye === noteSur20 && (maintenant - _horodatageEnvoi) < 2000) {
+    return;
+  }
+
+  _dernierScoreEnvoye = noteSur20;
+  _horodatageEnvoi = maintenant;
+  console.log("[PONT SCORM] Envoi QUIZ_RESULT :", noteSur20, "/ 20 (origine:", origine, ")");
+  window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
+}
+
+(function () {
+  var _origComplete = typeof window.SetScormComplete === "function" ? window.SetScormComplete : null;
+  window.SetScormComplete = function () {
+    var res = _origComplete ? _origComplete.apply(this, arguments) : undefined;
+    _envoyerNoteEleve(typeof N_F !== "undefined" ? N_F : 0, "complete");
+    return res;
+  };
+})();
