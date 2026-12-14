@@ -512,6 +512,8 @@ function SetScormComplete(){
 
 	}
 
+
+  if (typeof _envoyerNoteEleve === "function") _envoyerNoteEleve(typeof N_F !== "undefined" ? N_F : 0, "complete");
 }
 
 var ScormStartTime = (new Date()).getTime();
@@ -640,18 +642,21 @@ function escapeSco(unsafe){
 
 // === PONT AUTOMATIQUE VERS PAGE ?L?VE ===
 var scoreDejaTransmis = false;
-function _envoyerNoteEleve(score) {
+function _envoyerNoteEleve(score, source) {
   var totalQuestions = (typeof N_T !== "undefined") ? parseFloat(N_T) : 0;
   var scoreNum = parseFloat(score);
-  console.log("[SCORM BRIDGE] Appel score:", score, "N_F:", typeof N_F !== "undefined" ? N_F : "N/A", "N_T:", totalQuestions);
-  if (isNaN(scoreNum) && totalQuestions <= 0) {
+  console.log("[SCORM BRIDGE]", source || "call", "score:", score, "N_F:", typeof N_F !== "undefined" ? N_F : "N/A", "N_T:", totalQuestions);
+
+  if (source !== "complete" && isNaN(scoreNum) && totalQuestions <= 0) {
     return;
   }
   if (!scoreDejaTransmis && window.parent && window.parent !== window) {
-    var noteSur20 = (totalQuestions > 0 && typeof N_F !== "undefined")
-      ? +((parseFloat(N_F) / totalQuestions) * 20).toFixed(2)
-      : +((scoreNum / 100) * 20).toFixed(2);
-    if (isNaN(noteSur20)) return;
+    var noteSur20 = 0;
+    if (totalQuestions > 0 && typeof N_F !== "undefined" && !isNaN(parseFloat(N_F))) {
+      noteSur20 = +((parseFloat(N_F) / totalQuestions) * 20).toFixed(2);
+    } else if (!isNaN(scoreNum)) {
+      noteSur20 = scoreNum <= 20 ? +scoreNum.toFixed(2) : +((scoreNum / 100) * 20).toFixed(2);
+    }
     noteSur20 = Math.max(0, Math.min(20, noteSur20));
     scoreDejaTransmis = true;
     console.log("[SCORM BRIDGE] Envoi QUIZ_RESULT -> note:", noteSur20);
