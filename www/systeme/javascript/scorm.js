@@ -635,15 +635,21 @@ function escapeSco(unsafe){
 
 
 
+
 // === PONT AUTOMATIQUE VERS PAGE ?L?VE ===
 var scoreDejaTransmis = false;
 function _envoyerNoteEleve(score) {
+  // Attendre que le quiz soit reellement termine (N_T > 0 et page finale atteinte)
+  var totalQuestions = (typeof N_T !== "undefined") ? parseFloat(N_T) : 0;
+  var pageActuelle = (typeof lastPage0 !== "undefined") ? parseInt(lastPage0, 10) : 0;
+  if (totalQuestions <= 0 || pageActuelle < 26) {
+    return;
+  }
   if (typeof score !== "undefined" && score !== null && !scoreDejaTransmis && window.parent && window.parent !== window) {
-    var noteSur20 = (typeof N_T !== "undefined" && N_T > 0)
-      ? +((parseFloat(N_F) / parseFloat(N_T)) * 20).toFixed(2)
-      : +((parseFloat(score) / 100) * 20).toFixed(2);
+    var noteSur20 = +((parseFloat(N_F) / totalQuestions) * 20).toFixed(2);
     noteSur20 = Math.max(0, Math.min(20, noteSur20));
     scoreDejaTransmis = true;
+    console.log("[BRIDGE] Envoi note finale a eleve.html :", noteSur20, "/ 20");
     window.parent.postMessage({ type: "QUIZ_RESULT", note: noteSur20 }, "*");
   }
 }

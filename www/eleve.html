@@ -86,7 +86,23 @@
         try {
           const params = await window.SupabaseDB.fetchParametres();
           if (params && params.etat_gestion_notes) {
-            appState = JSON.parse(params.etat_gestion_notes);
+            const cloudState = JSON.parse(params.etat_gestion_notes);
+            // Fusionner avec d'eventuels essais locaux non encore pousses
+            const rawLocal = localStorage.getItem(STORAGE_KEY);
+            if (rawLocal && cloudState.students) {
+              const localState = JSON.parse(rawLocal);
+              for (const [cls, list] of Object.entries(cloudState.students)) {
+                if (!Array.isArray(list) || !localState.students || !localState.students[cls]) continue;
+                list.forEach(st => {
+                  const locSt = localState.students[cls].find(x => x.matricule === st.matricule);
+                  if (locSt && Array.isArray(locSt.quiz_essais) && locSt.quiz_essais.length > (st.quiz_essais ? st.quiz_essais.length : 0)) {
+                    st.quiz_essais = locSt.quiz_essais;
+                    st.notes = locSt.notes;
+                  }
+                });
+              }
+            }
+            appState = cloudState;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             return;
           }
