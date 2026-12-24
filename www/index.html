@@ -1,3 +1,5 @@
+index.html
+100 %
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -2448,5 +2450,59 @@
 })();
 </script>
 <!-- ROOM_LAYOUT_IO_PIN_END -->
+
+<!-- MULTI_QUIZ_UI_START -->
+<style>
+#multi-quiz-box{margin:0 0 16px;padding:16px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}
+#multi-quiz-box h3{margin:0 0 12px;color:#173762;font-size:1rem}
+#multi-quiz-tabs{display:flex;flex-wrap:wrap;gap:9px}
+#multi-quiz-tabs button{border:1px solid #9fb0c7;background:#f8fafc;color:#173762;padding:10px 16px;border-radius:6px;font-weight:700;cursor:pointer}
+#multi-quiz-tabs button.active{background:#2563eb;color:#fff;border-color:#2563eb}
+#multi-quiz-hint{font-size:.82rem;color:#64748b;margin:10px 0 0}
+</style>
+<script>
+(function(){
+  'use strict';
+  const KEY='gn_quiz_profiles_local_v1';
+  const QUIZZES=[
+    {id:'systeme',label:'💻 Système d’exploitation',title:'Auto-évaluation : Système d’exploitation',link:'www/systeme/index.html'},
+    {id:'word',label:'📝 Microsoft Word',title:'Auto-évaluation : Microsoft Word',link:'www/qcm-word/index.html'},
+    {id:'excel',label:'📊 Microsoft Excel',title:'Auto-évaluation : Microsoft Excel',link:'www/qcm-excel/index.html'}
+  ];
+  const IDS=['qa-active','qa-titre','qa-semestre','qa-colonne','qa-date-debut','qa-date-fin','qa-max-essais','qa-lien-quiz'];
+  let current='systeme';
+  function read(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){return {}}}
+  function write(obj){localStorage.setItem(KEY,JSON.stringify(obj))}
+  function snapshot(){const obj={};for(const id of IDS){const el=document.getElementById(id);if(el)obj[id]=el.value}return obj}
+  function fill(profile){for(const id of IDS){const el=document.getElementById(id);if(el&&Object.prototype.hasOwnProperty.call(profile,id))el.value=profile[id]}}
+  function defaults(q){return {'qa-active':'false','qa-titre':q.title,'qa-semestre':'S1','qa-colonne':'activite','qa-date-debut':'','qa-date-fin':'','qa-max-essais':'3','qa-lien-quiz':q.link}}
+  function storeCurrent(){const all=read();all[current]=snapshot();write(all)}
+  function choose(id){if(id===current)return;storeCurrent();current=id;const q=QUIZZES.find(q=>q.id===id);fill({...defaults(q),...(read()[id]||{})});document.querySelectorAll('#multi-quiz-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.quiz===id));}
+  function init(){
+    const form=document.getElementById('form-quiz-admin');if(!form||document.getElementById('multi-quiz-box'))return;
+    const box=document.createElement('div');box.id='multi-quiz-box';
+    const heading=document.createElement('h3');heading.textContent='Choisir le quiz à configurer';box.appendChild(heading);
+    const tabs=document.createElement('div');tabs.id='multi-quiz-tabs';box.appendChild(tabs);
+    for(const q of QUIZZES){const b=document.createElement('button');b.type='button';b.textContent=q.label;b.dataset.quiz=q.id;b.addEventListener('click',()=>choose(q.id));tabs.appendChild(b)}
+    const hint=document.createElement('p');hint.id='multi-quiz-hint';hint.textContent='Les profils Word / Excel / Système sont mémorisés localement. La synchronisation cloud du formulaire existant reste limitée à un seul quiz tant que app.js et eleve.html ne sont pas adaptés.';box.appendChild(hint);
+    form.parentNode.insertBefore(box,form);
+    const saved=read();
+    // Conserver le formulaire existant comme configuration initiale du quiz Système.
+    if(!saved.systeme){saved.systeme=snapshot();write(saved)}
+    fill({...defaults(QUIZZES[0]),...saved.systeme});
+    tabs.querySelector('[data-quiz="systeme"]').classList.add('active');
+    form.addEventListener('input',storeCurrent);
+    form.addEventListener('change',storeCurrent);
+    form.addEventListener('submit',storeCurrent,true);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+<!-- MULTI_QUIZ_UI_END -->
+
+
+<link rel="stylesheet" href="css/qm-quiz-multi.css">
+<script src="js/qm-quiz-multi.js"></script>
 </body>
 </html>
+Affichage de index.html

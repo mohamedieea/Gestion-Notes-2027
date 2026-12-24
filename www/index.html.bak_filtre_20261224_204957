@@ -468,13 +468,13 @@
         <div class="card" style="background:#F4F1E8; border:1px solid #d6d0c0;">
           <div id="stats-subtabs-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; border-bottom:2px solid #1E3A5F; padding-bottom:8px;">
             <button type="button" class="btn-primary stats-subtab-btn active" data-stats-tab="generales">
-              1. Statistiques générales (إحصائيات عامة)
+1. Statistiques générales (إحصائيات عامة)
             </button>
             <button type="button" class="btn-outline stats-subtab-btn" data-stats-tab="eleve">
-              2. Statistiques d'élève (إحصائيات التلميذ)
+2. Statistiques d'élève (إحصائيات التلميذ)
             </button>
             <button type="button" class="btn-outline stats-subtab-btn" data-stats-tab="classe">
-              3. Statistiques de la classe (إحصائيات القسم)
+3. Statistiques de la classe (إحصائيات القسم)
             </button>
           </div>
 
@@ -672,7 +672,6 @@
       </section>
 
 <!-- CONTROLE_TP_TAB_START -->
-      <!-- NOUVEL ONGLET : CONTRÔLE TP -->
       <section id="tab-controle-tp" class="tab-panel">
         <header class="view-header">
           <h2>🧪 Contrôle TP &amp; Évaluation par Critères</h2>
@@ -2302,5 +2301,205 @@
 })();
 </script>
 <!-- MODIFIER_ELEVE_PERMUTE_PIN_END -->
+
+<!-- ROOM_LAYOUT_IO_PIN_START -->
+<script>
+(function () {
+  "use strict";
+  const MAX_POSTES = 22;
+  const pin = () => String(document.getElementById("param-password")?.value || "2412").trim();
+  function authorize(action) {
+    const entered = prompt("Mot de passe requis (" + action + ") :");
+    return entered !== null && (entered.trim() === pin() || (alert("Mot de passe incorrect."), false));
+  }
+  const normalize = x => String(x || "").trim().toUpperCase();
+  const className = c => String(c || "").trim();
+  function appStore() {
+    if (!window.app?.store?.state?.students || typeof window.app.store.saveAndSync !== "function") {
+      throw new Error("DataStore / saveAndSync indisponible.");
+    }
+    return window.app;
+  }
+  function selectedClass() {
+    return document.getElementById("maj-postes-classe")?.value || "";
+  }
+  function parseSeat(item) {
+    const raw = normalize(item.poste);
+    if (!raw) return {poste:"",seat:1};
+    const match = raw.match(/^P?(\d{1,2})(?:[-_/]?(G|D|H|B))?$/);
+    if (!match) throw new Error("Poste invalide : " + raw);
+    const n = Number(match[1]);
+    if (n < 1 || n > MAX_POSTES) throw new Error("Poste hors limites : " + raw);
+    const suffix = match[2];
+    const explicit = item.seat === undefined || item.seat === null || item.seat === "" ? null : Number(item.seat);
+    if (explicit !== null && ![1,2].includes(explicit)) throw new Error("Place invalide : " + item.seat);
+    const side = suffix ? (["D","B"].includes(suffix) ? 2 : 1) : null;
+    if (side !== null && explicit !== null && side !== explicit) throw new Error("Poste/seat contradictoires : " + raw);
+    return {poste:"P"+n, seat:explicit || side || 1};
+  }
+  function getAssignments(entry) {
+    if (Array.isArray(entry.assignments)) return entry.assignments;
+    if (entry.postes && typeof entry.postes === "object") {
+      return Object.entries(entry.postes).map(([num,poste]) => ({num:Number(num),poste}));
+    }
+    throw new Error("Aucune affectation (assignments/postes) dans le JSON.");
+  }
+  function applyToCopy(students, entry) {
+    const byMassar = new Map();
+    const byNum = new Map();
+    students.forEach((s,i) => {
+      const massar=normalize(s.matricule || s.codeMassar || s.massar);
+      const num=Number(s.numero || s.num || i+1);
+      if (massar) {
+        if (byMassar.has(massar)) throw new Error("Code Massar dupliqué : " + massar);
+        byMassar.set(massar,s);
+      }
+      if (byNum.has(num)) throw new Error("N° dupliqué : " + num);
+      byNum.set(num,s);
+    });
+    const occupied = new Map();
+    let count=0;
+    for (const item of getAssignments(entry)) {
+      const massar=normalize(item.matricule || item.codeMassar || item.massar);
+      const stu=massar ? byMassar.get(massar) : byNum.get(Number(item.num || item.numero));
+      if (!stu) throw new Error("Élève introuvable : " + (massar || item.num));
+      const {poste,seat}=parseSeat(item);
+      const key=poste ? poste+"-"+seat : "";
+      if (key && occupied.has(key)) throw new Error("Place occupée deux fois : " + key);
+      if (key) occupied.set(key,true);
+      stu.poste=poste;stu.seat=seat;count++;
+    }
+    return count;
+  }
+  async function importJSON(file) {
+    const app=appStore();
+    const parsed=JSON.parse(await file.text());
+    const entries=Array.isArray(parsed.classes) ? parsed.classes : [parsed];
+    const original=app.store.state.students;
+    const copy=structuredClone(original);
+    const names=Object.keys(copy);
+    let count=0;
+    for (const entry of entries) {
+      const name=className(entry.classe || entry.name || entry.nom || entry.code);
+      if (!name || !names.includes(name)) throw new Error("Classe introuvable : " + name);
+      if (!Array.isArray(copy[name])) throw new Error("Liste élèves absente : " + name);
+      count+=applyToCopy(copy[name],entry);
+    }
+    if (!count) throw new Error("Aucune affectation à importer.");
+    if (!confirm(count+" affectation(s) validée(s). Enregistrer sur Supabase ?")) return;
+    const previous=app.store.state.students;
+    app.store.state.students=copy;
+    try {
+      await app.store.saveAndSync();
+    } catch (err) {
+      app.store.state.students=previous;
+      throw err;
+    }
+    app.refreshAllViews();
+    app.renderMajPostesGrid?.();
+    alert(count+" affectation(s) enregistrée(s) sur Supabase.");
+  }
+  function exportJSON() {
+    const app=appStore();
+    const selected=selectedClass();
+    const all=confirm("Exporter toutes les classes ?\nOK : toutes / Annuler : classe sélectionnée");
+    if (!all && !selected) throw new Error("Aucune classe sélectionnée.");
+    const names=all ? Object.keys(app.store.state.students) : [selected];
+    const entries=names.map(name => ({
+      classe:name,
+      assignments:(app.store.getClassStudents(name)||[]).map((s,i) => ({
+        num:Number(s.numero || s.num || i+1), matricule:s.matricule,
+        poste:s.poste || "", seat:Number(s.seat)===2 ? 2 : 1
+      }))
+    }));
+    const payload=all ? {classes:entries} : entries[0];
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;
+    a.download=all ? "postes_toutes_classes.json" : "postes_"+selected+".json";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function install() {
+    const save=document.getElementById("btn-maj-postes-save");
+    if (!save || document.getElementById("btn-import-postes-json")) return false;
+    const parent=save.parentElement;
+    const input=document.createElement("input");input.type="file";input.accept=".json,application/json";input.hidden=true;
+    const imp=document.createElement("button");imp.type="button";imp.id="btn-import-postes-json";
+    imp.className="btn-outline";imp.textContent="🔒 Importer Postes (.json)";
+    const exp=document.createElement("button");exp.type="button";exp.id="btn-export-postes-json";
+    exp.className="btn-outline";exp.textContent="🔒 Exporter Postes (.json)";
+    imp.addEventListener("click",()=>{if(authorize("Importer postes")){input.value="";input.click();}});
+    input.addEventListener("change",async()=>{
+      const file=input.files?.[0];if(!file)return;
+      imp.disabled=true;
+      try {await importJSON(file);} catch(e){console.error(e);alert("Importation annulée : "+e.message);}
+      finally {imp.disabled=false;}
+    });
+    exp.addEventListener("click",()=>{if(!authorize("Exporter postes"))return;try{exportJSON();}catch(e){alert(e.message);}});
+    parent.append(input,imp,exp);
+    return true;
+  }
+  document.addEventListener("DOMContentLoaded",()=>{
+    if(install())return;
+    let attempts=0;
+    const timer=setInterval(()=>{if(install() || ++attempts>=60)clearInterval(timer);},100);
+  });
+})();
+</script>
+<!-- ROOM_LAYOUT_IO_PIN_END -->
+
+<!-- MULTI_QUIZ_UI_START -->
+<style>
+#multi-quiz-box{margin:0 0 16px;padding:16px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}
+#multi-quiz-box h3{margin:0 0 12px;color:#173762;font-size:1rem}
+#multi-quiz-tabs{display:flex;flex-wrap:wrap;gap:9px}
+#multi-quiz-tabs button{border:1px solid #9fb0c7;background:#f8fafc;color:#173762;padding:10px 16px;border-radius:6px;font-weight:700;cursor:pointer}
+#multi-quiz-tabs button.active{background:#2563eb;color:#fff;border-color:#2563eb}
+#multi-quiz-hint{font-size:.82rem;color:#64748b;margin:10px 0 0}
+</style>
+<script>
+(function(){
+  'use strict';
+  const KEY='gn_quiz_profiles_local_v1';
+  const QUIZZES=[
+    {id:'systeme',label:'💻 Système d’exploitation',title:'Auto-évaluation : Système d’exploitation',link:'www/systeme/index.html'},
+    {id:'word',label:'📝 Microsoft Word',title:'Auto-évaluation : Microsoft Word',link:'www/qcm-word/index.html'},
+    {id:'excel',label:'📊 Microsoft Excel',title:'Auto-évaluation : Microsoft Excel',link:'www/qcm-excel/index.html'}
+  ];
+  const IDS=['qa-active','qa-titre','qa-semestre','qa-colonne','qa-date-debut','qa-date-fin','qa-max-essais','qa-lien-quiz'];
+  let current='systeme';
+  function read(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){return {}}}
+  function write(obj){localStorage.setItem(KEY,JSON.stringify(obj))}
+  function snapshot(){const obj={};for(const id of IDS){const el=document.getElementById(id);if(el)obj[id]=el.value}return obj}
+  function fill(profile){for(const id of IDS){const el=document.getElementById(id);if(el&&Object.prototype.hasOwnProperty.call(profile,id))el.value=profile[id]}}
+  function defaults(q){return {'qa-active':'false','qa-titre':q.title,'qa-semestre':'S1','qa-colonne':'activite','qa-date-debut':'','qa-date-fin':'','qa-max-essais':'3','qa-lien-quiz':q.link}}
+  function storeCurrent(){const all=read();all[current]=snapshot();write(all)}
+  function choose(id){if(id===current)return;storeCurrent();current=id;const q=QUIZZES.find(q=>q.id===id);fill({...defaults(q),...(read()[id]||{})});document.querySelectorAll('#multi-quiz-tabs button').forEach(b=>b.classList.toggle('active',b.dataset.quiz===id));}
+  function init(){
+    const form=document.getElementById('form-quiz-admin');if(!form||document.getElementById('multi-quiz-box'))return;
+    const box=document.createElement('div');box.id='multi-quiz-box';
+    const heading=document.createElement('h3');heading.textContent='Choisir le quiz à configurer';box.appendChild(heading);
+    const tabs=document.createElement('div');tabs.id='multi-quiz-tabs';box.appendChild(tabs);
+    for(const q of QUIZZES){const b=document.createElement('button');b.type='button';b.textContent=q.label;b.dataset.quiz=q.id;b.addEventListener('click',()=>choose(q.id));tabs.appendChild(b)}
+    const hint=document.createElement('p');hint.id='multi-quiz-hint';hint.textContent='Les profils Word / Excel / Système sont mémorisés localement. La synchronisation cloud du formulaire existant reste limitée à un seul quiz tant que app.js et eleve.html ne sont pas adaptés.';box.appendChild(hint);
+    form.parentNode.insertBefore(box,form);
+    const saved=read();
+    // Conserver le formulaire existant comme configuration initiale du quiz Système.
+    if(!saved.systeme){saved.systeme=snapshot();write(saved)}
+    fill({...defaults(QUIZZES[0]),...saved.systeme});
+    tabs.querySelector('[data-quiz="systeme"]').classList.add('active');
+    form.addEventListener('input',storeCurrent);
+    form.addEventListener('change',storeCurrent);
+    form.addEventListener('submit',storeCurrent,true);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+<!-- MULTI_QUIZ_UI_END -->
+
+
+<link rel="stylesheet" href="css/qm-quiz-multi.css">
+<script src="js/qm-quiz-multi.js"></script>
 </body>
 </html>
