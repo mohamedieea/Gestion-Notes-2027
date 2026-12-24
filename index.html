@@ -468,13 +468,13 @@
         <div class="card" style="background:#F4F1E8; border:1px solid #d6d0c0;">
           <div id="stats-subtabs-bar" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; border-bottom:2px solid #1E3A5F; padding-bottom:8px;">
             <button type="button" class="btn-primary stats-subtab-btn active" data-stats-tab="generales">
-              1. Statistiques générales (إحصائيات عامة)
+1. Statistiques générales (إحصائيات عامة)
             </button>
             <button type="button" class="btn-outline stats-subtab-btn" data-stats-tab="eleve">
-              2. Statistiques d'élève (إحصائيات التلميذ)
+2. Statistiques d'élève (إحصائيات التلميذ)
             </button>
             <button type="button" class="btn-outline stats-subtab-btn" data-stats-tab="classe">
-              3. Statistiques de la classe (إحصائيات القسم)
+3. Statistiques de la classe (إحصائيات القسم)
             </button>
           </div>
 
@@ -672,7 +672,6 @@
       </section>
 
 <!-- CONTROLE_TP_TAB_START -->
-      <!-- NOUVEL ONGLET : CONTRÔLE TP -->
       <section id="tab-controle-tp" class="tab-panel">
         <header class="view-header">
           <h2>🧪 Contrôle TP &amp; Évaluation par Critères</h2>
@@ -931,7 +930,13 @@
 
   function isActionDeleteButton(el) {
     if (!el) return false;
-    if (el.classList.contains("btn-alerte-comportement") || el.dataset.gnAlerteBtn === "1") return false;
+    if (
+      el.classList.contains("btn-alerte-comportement") ||
+      el.classList.contains("btn-edit-eleve-pin") ||
+      el.dataset.gnAlerteBtn === "1"
+    ) {
+      return false;
+    }
     if (!el.closest("#classes-tbody")) return false;
     const txt = (el.textContent || el.title || el.getAttribute("aria-label") || "").trim().toLowerCase();
     return /suppr|del|retir|effac|✕|×|🗑/.test(txt) || el.classList.contains("btn-danger");
@@ -1090,6 +1095,88 @@
 })();
 </script>
 <!-- GUARD_GLOBAL_PIN_END -->
+
+<!-- GUARD_MAJ_POSTES_PIN_START -->
+<script>
+(function () {
+  const DEFAULT_PIN = "2412";
+
+  function getExpectedPin() {
+    const inp = document.getElementById("param-password");
+    const val = inp && String(inp.value || "").trim();
+    return val || DEFAULT_PIN;
+  }
+
+  function askPin(label) {
+    const entered = window.prompt("Mot de passe requis (" + label + ") :");
+    if (entered === null) return false;
+    if (entered.trim() !== getExpectedPin()) {
+      window.alert("Mot de passe incorrect.");
+      return false;
+    }
+    return true;
+  }
+
+  function isMajPostesSaveButton(el) {
+    if (!el) return false;
+    if (el.id === "btn-tp-enregistrer") return false;
+    const text = (el.textContent || el.title || el.getAttribute("aria-label") || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    if (!text.includes("enregistrer") || !text.includes("actualiser")) return false;
+
+    const scope = el.closest("section, .tab-panel, .card, main, body");
+    const scopeText = (scope && scope.textContent) || "";
+    return /mise à jour postes|grille matricielle|p1 à p22/i.test(scopeText) || el.id === "btn-maj-postes-save";
+  }
+
+  function decorateButtons() {
+    document.querySelectorAll("button, [role='button']").forEach((btn) => {
+      if (isMajPostesSaveButton(btn) && !btn.dataset.majPinLabeled) {
+        btn.dataset.majPinLabeled = "1";
+        if (!btn.textContent.includes("🔒")) {
+          btn.textContent = "🔒 " + btn.textContent.trim();
+        }
+      }
+    });
+  }
+
+  document.addEventListener(
+    "click",
+    function (e) {
+      const btn = e.target && e.target.closest("button, [role='button']");
+      if (!isMajPostesSaveButton(btn)) return;
+
+      if (btn.dataset.pinBypass === "1") {
+        btn.dataset.pinBypass = "";
+        return;
+      }
+
+      if (!askPin("Enregistrer & Actualiser les postes")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      btn.dataset.pinBypass = "1";
+      setTimeout(() => {
+        btn.dataset.pinBypass = "";
+      }, 0);
+    },
+    true
+  );
+
+  document.addEventListener("DOMContentLoaded", function () {
+    decorateButtons();
+    new MutationObserver(decorateButtons).observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+  });
+})();
+</script>
+<!-- GUARD_MAJ_POSTES_PIN_END -->
 
 <!-- CONTROLE_TP_SCRIPT_START -->
 <script>
@@ -1369,6 +1456,8 @@
       saveBtn.click();
     }
   }
+
+  window.renderControleTpTable = renderControleTpTable;
 
   document.addEventListener("DOMContentLoaded", () => {
     const navBtn = document.querySelector('.nav-btn[data-tab="controle-tp"]');
@@ -1900,5 +1989,464 @@
 })();
 </script>
 <!-- ALERTE_CONVOCATION_PATCH_END -->
+
+<!-- MODIFIER_ELEVE_PERMUTE_PIN_START -->
+<div id="modal-edit-student" class="modal-backdrop hidden" role="dialog" aria-modal="true" style="z-index:100001;">
+  <div class="modal-box" style="max-width:500px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="margin:0;">✏️ Modifier élève</h3>
+      <button type="button" id="btn-close-edit-student" style="border:none; background:#ef4444; color:#fff; padding:4px 10px; border-radius:5px; cursor:pointer;">✕</button>
+    </div>
+    <form id="form-edit-student" class="ctk-form">
+      <div class="form-row">
+        <label for="edit-stu-num">N° d'ordre (permutation auto si déjà pris) :</label>
+        <input type="number" min="1" id="edit-stu-num" class="ctk-input" required />
+      </div>
+      <div class="form-row">
+        <label for="edit-stu-massar">Code Massar :</label>
+        <input type="text" id="edit-stu-massar" class="ctk-input" required />
+      </div>
+      <div class="form-row">
+        <label for="edit-stu-nom">Nom &amp; Prénom :</label>
+        <input type="text" id="edit-stu-nom" class="ctk-input" required />
+      </div>
+      <div class="form-row">
+        <label for="edit-stu-date">Date de naissance :</label>
+        <input type="date" id="edit-stu-date" class="ctk-input" />
+      </div>
+      <div class="form-row">
+        <label for="edit-stu-groupe">Groupe TP :</label>
+        <select id="edit-stu-groupe" class="ctk-select">
+          <option value="G1">Groupe 1 (G1 - Impairs)</option>
+          <option value="G2">Groupe 2 (G2 - Pairs)</option>
+        </select>
+      </div>
+      <div id="edit-stu-conflict-msg" style="font-size:0.84rem; color:#b45309; background:#fef3c7; padding:7px 10px; border-radius:6px; margin-bottom:10px; display:none;"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-cancel-edit-student" class="btn-outline">Annuler</button>
+        <button type="submit" class="btn-primary">🔒 Enregistrer / Permuter</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  const DEFAULT_PIN = "2412";
+  const STORAGE_KEYS = ["gestion_notes_data", "ctk_notes_data", "gestion_notes_state", "gn_data"];
+  let editContext = null;
+  let injecting = false;
+  let injectTimer = null;
+
+  const norm = (v) => String(v || "").trim().toLowerCase();
+
+  function getExpectedPin() {
+    const inp = document.getElementById("param-password");
+    const val = inp && String(inp.value || "").trim();
+    return val || DEFAULT_PIN;
+  }
+
+  function askPin(label) {
+    const entered = window.prompt("Mot de passe requis (" + label + ") :");
+    if (entered === null) return false;
+    if (entered.trim() !== getExpectedPin()) {
+      window.alert("Mot de passe incorrect.");
+      return false;
+    }
+    return true;
+  }
+
+  function getStoreContainer() {
+    const roots = [window.appData, window.state, window.DATA];
+    for (const r of roots) {
+      if (r && Array.isArray(r.classes)) return { ref: r, storageKey: null };
+    }
+    for (const k of STORAGE_KEYS) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.classes)) return { ref: parsed, storageKey: k };
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function persistStore(container) {
+    if (!container) return;
+    if (container.storageKey) {
+      localStorage.setItem(container.storageKey, JSON.stringify(container.ref));
+    }
+    for (const k of STORAGE_KEYS) {
+      if (localStorage.getItem(k) !== null) {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(k));
+          if (parsed && Array.isArray(parsed.classes)) {
+            parsed.classes = container.ref.classes;
+            localStorage.setItem(k, JSON.stringify(parsed));
+          }
+        } catch (e) {}
+      }
+    }
+  }
+
+  function getClassStudents(clsObj) {
+    if (!clsObj) return [];
+    if (Array.isArray(clsObj.students)) return clsObj.students;
+    if (Array.isArray(clsObj.eleves)) return clsObj.eleves;
+    if (Array.isArray(clsObj.liste)) return clsObj.liste;
+    return [];
+  }
+
+  function findTargetClass(classes, classLabel, massar, nom) {
+    if (!Array.isArray(classes) || !classes.length) return null;
+    const byName = classes.find((c) => norm(c.nom || c.name || c.id || c.code) === norm(classLabel));
+    if (byName) return byName;
+    return (
+      classes.find((c) =>
+        getClassStudents(c).some(
+          (s) =>
+            (massar && norm(s.matricule || s.codeMassar || s.massar) === norm(massar)) ||
+            (nom && norm(s.nom || s.name || s.nomPrenom) === norm(nom))
+        )
+      ) || classes[0]
+    );
+  }
+
+  function refreshAppViews() {
+    if (typeof window.renderClassesTable === "function") window.renderClassesTable();
+    if (typeof window.renderSaisieNotesTable === "function") window.renderSaisieNotesTable();
+    if (typeof window.renderControleTpTable === "function") window.renderControleTpTable();
+    const clsSel = document.getElementById("classes-target-select");
+    if (clsSel) clsSel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function openEditModalFromRow(tr) {
+    if (!tr) return;
+    const numText = (tr.children[0] && tr.children[0].textContent.trim()) || "";
+    const clsText = (tr.children[1] && tr.children[1].textContent.trim()) || "";
+    const massarText = (tr.children[2] && tr.children[2].textContent.trim()) || "";
+    const nomText = (tr.children[3] && tr.children[3].textContent.trim()) || "";
+    const dateText = (tr.children[4] && tr.children[4].textContent.trim()) || "";
+    const groupeText = (tr.children[5] && tr.children[5].textContent.trim()) || "G1";
+
+    const store = getStoreContainer();
+    const clsObj = store ? findTargetClass(store.ref.classes, clsText, massarText, nomText) : null;
+    const students = getClassStudents(clsObj);
+
+    const idx = students.findIndex(
+      (s) =>
+        (massarText && norm(s.matricule || s.codeMassar || s.massar) === norm(massarText)) ||
+        (nomText && norm(s.nom || s.name || s.nomPrenom) === norm(nomText)) ||
+        String(s.num || s.numero || "") === numText
+    );
+
+    const stuObj = idx >= 0 ? students[idx] : null;
+    editContext = {
+      store,
+      clsObj,
+      students,
+      idx,
+      oldNum: Number((stuObj && (stuObj.num || stuObj.numero)) || numText || idx + 1)
+    };
+
+    document.getElementById("edit-stu-num").value = editContext.oldNum;
+    document.getElementById("edit-stu-massar").value = (stuObj && (stuObj.matricule || stuObj.codeMassar || stuObj.massar)) || massarText;
+    document.getElementById("edit-stu-nom").value = (stuObj && (stuObj.nom || stuObj.name || stuObj.nomPrenom)) || nomText;
+    document.getElementById("edit-stu-date").value = (stuObj && (stuObj.dateNaissance || stuObj.date)) || dateText;
+    document.getElementById("edit-stu-groupe").value = /g2/i.test((stuObj && stuObj.groupe) || groupeText) ? "G2" : "G1";
+
+    const conflictBox = document.getElementById("edit-stu-conflict-msg");
+    if (conflictBox) conflictBox.style.display = "none";
+
+    const modal = document.getElementById("modal-edit-student");
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.style.display = "flex";
+    }
+  }
+
+  function closeEditModal() {
+    const modal = document.getElementById("modal-edit-student");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+    editContext = null;
+  }
+
+  function updateConflictHint() {
+    const box = document.getElementById("edit-stu-conflict-msg");
+    const numInp = document.getElementById("edit-stu-num");
+    if (!box || !numInp || !editContext) return;
+    const targetNum = Number(numInp.value);
+    const other = editContext.students.find((s, i) => {
+      if (i === editContext.idx) return false;
+      const sNum = Number(s.num || s.numero || i + 1);
+      return sNum === targetNum;
+    });
+    if (other) {
+      const otherName = other.nom || other.name || other.nomPrenom || ("N° " + targetNum);
+      box.textContent = "⚠️ N° " + targetNum + " déjà attribué à " + otherName + " : permutation automatique à l'enregistrement.";
+      box.style.display = "block";
+    } else {
+      box.style.display = "none";
+    }
+  }
+
+  function injectEditButtons() {
+    if (injecting) return;
+    injecting = true;
+    try {
+      document.querySelectorAll("#classes-tbody tr").forEach((tr) => {
+        const actionCell = tr.lastElementChild;
+        if (!actionCell || actionCell.querySelector(".btn-edit-eleve-pin")) return;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-edit-eleve-pin";
+        btn.textContent = "🔒 Modifier élève";
+        btn.style.cssText =
+          "margin-left:5px;padding:4px 8px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-size:0.78rem;font-weight:700;";
+
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!askPin("Modifier élève")) return;
+          openEditModalFromRow(tr);
+        });
+
+        const alertBtn = actionCell.querySelector(".btn-alerte-comportement, [data-gn-alerte-btn='1']");
+        if (alertBtn && alertBtn.nextSibling) {
+          actionCell.insertBefore(btn, alertBtn.nextSibling);
+        } else if (alertBtn) {
+          alertBtn.insertAdjacentElement("afterend", btn);
+        } else {
+          actionCell.appendChild(btn);
+        }
+      });
+    } finally {
+      injecting = false;
+    }
+  }
+
+  function scheduleInject() {
+    clearTimeout(injectTimer);
+    injectTimer = setTimeout(injectEditButtons, 120);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const closeBtn = document.getElementById("btn-close-edit-student");
+    const cancelBtn = document.getElementById("btn-cancel-edit-student");
+    const numInp = document.getElementById("edit-stu-num");
+    const form = document.getElementById("form-edit-student");
+
+    if (closeBtn) closeBtn.addEventListener("click", closeEditModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeEditModal);
+    if (numInp) numInp.addEventListener("input", updateConflictHint);
+
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!editContext) return;
+        if (!askPin("Valider modification / permutation")) return;
+
+        const newNum = Math.max(1, Number(document.getElementById("edit-stu-num").value) || 1);
+        const newMassar = document.getElementById("edit-stu-massar").value.trim();
+        const newNom = document.getElementById("edit-stu-nom").value.trim();
+        const newDate = document.getElementById("edit-stu-date").value.trim();
+        const newGroupe = document.getElementById("edit-stu-groupe").value;
+
+        const { store, students, idx, oldNum } = editContext;
+        if (idx >= 0 && students[idx]) {
+          const currentStu = students[idx];
+          const conflictIdx = students.findIndex((s, i) => {
+            if (i === idx) return false;
+            return Number(s.num || s.numero || i + 1) === newNum;
+          });
+
+          if (conflictIdx >= 0) {
+            const otherStu = students[conflictIdx];
+            if ("num" in otherStu || !("numero" in otherStu)) otherStu.num = oldNum;
+            if ("numero" in otherStu) otherStu.numero = oldNum;
+            students[conflictIdx] = currentStu;
+            students[idx] = otherStu;
+          }
+
+          if ("num" in currentStu || !("numero" in currentStu)) currentStu.num = newNum;
+          if ("numero" in currentStu) currentStu.numero = newNum;
+          if ("matricule" in currentStu || !("codeMassar" in currentStu)) currentStu.matricule = newMassar;
+          if ("codeMassar" in currentStu) currentStu.codeMassar = newMassar;
+          if ("nom" in currentStu || !("name" in currentStu)) currentStu.nom = newNom;
+          if ("name" in currentStu) currentStu.name = newNom;
+          if ("dateNaissance" in currentStu || !("date" in currentStu)) currentStu.dateNaissance = newDate;
+          if ("date" in currentStu) currentStu.date = newDate;
+          currentStu.groupe = newGroupe;
+
+          persistStore(store);
+          refreshAppViews();
+        }
+
+        closeEditModal();
+        scheduleInject();
+      });
+    }
+
+    injectEditButtons();
+    const tbody = document.getElementById("classes-tbody");
+    if (tbody) {
+      new MutationObserver(scheduleInject).observe(tbody, { childList: true, subtree: true });
+    }
+  });
+})();
+</script>
+<!-- MODIFIER_ELEVE_PERMUTE_PIN_END -->
+
+<!-- ROOM_LAYOUT_IO_PIN_START -->
+<script>
+(function () {
+  "use strict";
+  const MAX_POSTES = 22;
+  const pin = () => String(document.getElementById("param-password")?.value || "2412").trim();
+  function authorize(action) {
+    const entered = prompt("Mot de passe requis (" + action + ") :");
+    return entered !== null && (entered.trim() === pin() || (alert("Mot de passe incorrect."), false));
+  }
+  const normalize = x => String(x || "").trim().toUpperCase();
+  const className = c => String(c || "").trim();
+  function appStore() {
+    if (!window.app?.store?.state?.students || typeof window.app.store.saveAndSync !== "function") {
+      throw new Error("DataStore / saveAndSync indisponible.");
+    }
+    return window.app;
+  }
+  function selectedClass() {
+    return document.getElementById("maj-postes-classe")?.value || "";
+  }
+  function parseSeat(item) {
+    const raw = normalize(item.poste);
+    if (!raw) return {poste:"",seat:1};
+    const match = raw.match(/^P?(\d{1,2})(?:[-_/]?(G|D|H|B))?$/);
+    if (!match) throw new Error("Poste invalide : " + raw);
+    const n = Number(match[1]);
+    if (n < 1 || n > MAX_POSTES) throw new Error("Poste hors limites : " + raw);
+    const suffix = match[2];
+    const explicit = item.seat === undefined || item.seat === null || item.seat === "" ? null : Number(item.seat);
+    if (explicit !== null && ![1,2].includes(explicit)) throw new Error("Place invalide : " + item.seat);
+    const side = suffix ? (["D","B"].includes(suffix) ? 2 : 1) : null;
+    if (side !== null && explicit !== null && side !== explicit) throw new Error("Poste/seat contradictoires : " + raw);
+    return {poste:"P"+n, seat:explicit || side || 1};
+  }
+  function getAssignments(entry) {
+    if (Array.isArray(entry.assignments)) return entry.assignments;
+    if (entry.postes && typeof entry.postes === "object") {
+      return Object.entries(entry.postes).map(([num,poste]) => ({num:Number(num),poste}));
+    }
+    throw new Error("Aucune affectation (assignments/postes) dans le JSON.");
+  }
+  function applyToCopy(students, entry) {
+    const byMassar = new Map();
+    const byNum = new Map();
+    students.forEach((s,i) => {
+      const massar=normalize(s.matricule || s.codeMassar || s.massar);
+      const num=Number(s.numero || s.num || i+1);
+      if (massar) {
+        if (byMassar.has(massar)) throw new Error("Code Massar dupliqué : " + massar);
+        byMassar.set(massar,s);
+      }
+      if (byNum.has(num)) throw new Error("N° dupliqué : " + num);
+      byNum.set(num,s);
+    });
+    const occupied = new Map();
+    let count=0;
+    for (const item of getAssignments(entry)) {
+      const massar=normalize(item.matricule || item.codeMassar || item.massar);
+      const stu=massar ? byMassar.get(massar) : byNum.get(Number(item.num || item.numero));
+      if (!stu) throw new Error("Élève introuvable : " + (massar || item.num));
+      const {poste,seat}=parseSeat(item);
+      const key=poste ? poste+"-"+seat : "";
+      if (key && occupied.has(key)) throw new Error("Place occupée deux fois : " + key);
+      if (key) occupied.set(key,true);
+      stu.poste=poste;stu.seat=seat;count++;
+    }
+    return count;
+  }
+  async function importJSON(file) {
+    const app=appStore();
+    const parsed=JSON.parse(await file.text());
+    const entries=Array.isArray(parsed.classes) ? parsed.classes : [parsed];
+    const original=app.store.state.students;
+    const copy=structuredClone(original);
+    const names=Object.keys(copy);
+    let count=0;
+    for (const entry of entries) {
+      const name=className(entry.classe || entry.name || entry.nom || entry.code);
+      if (!name || !names.includes(name)) throw new Error("Classe introuvable : " + name);
+      if (!Array.isArray(copy[name])) throw new Error("Liste élèves absente : " + name);
+      count+=applyToCopy(copy[name],entry);
+    }
+    if (!count) throw new Error("Aucune affectation à importer.");
+    if (!confirm(count+" affectation(s) validée(s). Enregistrer sur Supabase ?")) return;
+    const previous=app.store.state.students;
+    app.store.state.students=copy;
+    try {
+      await app.store.saveAndSync();
+    } catch (err) {
+      app.store.state.students=previous;
+      throw err;
+    }
+    app.refreshAllViews();
+    app.renderMajPostesGrid?.();
+    alert(count+" affectation(s) enregistrée(s) sur Supabase.");
+  }
+  function exportJSON() {
+    const app=appStore();
+    const selected=selectedClass();
+    const all=confirm("Exporter toutes les classes ?\nOK : toutes / Annuler : classe sélectionnée");
+    if (!all && !selected) throw new Error("Aucune classe sélectionnée.");
+    const names=all ? Object.keys(app.store.state.students) : [selected];
+    const entries=names.map(name => ({
+      classe:name,
+      assignments:(app.store.getClassStudents(name)||[]).map((s,i) => ({
+        num:Number(s.numero || s.num || i+1), matricule:s.matricule,
+        poste:s.poste || "", seat:Number(s.seat)===2 ? 2 : 1
+      }))
+    }));
+    const payload=all ? {classes:entries} : entries[0];
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;
+    a.download=all ? "postes_toutes_classes.json" : "postes_"+selected+".json";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function install() {
+    const save=document.getElementById("btn-maj-postes-save");
+    if (!save || document.getElementById("btn-import-postes-json")) return false;
+    const parent=save.parentElement;
+    const input=document.createElement("input");input.type="file";input.accept=".json,application/json";input.hidden=true;
+    const imp=document.createElement("button");imp.type="button";imp.id="btn-import-postes-json";
+    imp.className="btn-outline";imp.textContent="🔒 Importer Postes (.json)";
+    const exp=document.createElement("button");exp.type="button";exp.id="btn-export-postes-json";
+    exp.className="btn-outline";exp.textContent="🔒 Exporter Postes (.json)";
+    imp.addEventListener("click",()=>{if(authorize("Importer postes")){input.value="";input.click();}});
+    input.addEventListener("change",async()=>{
+      const file=input.files?.[0];if(!file)return;
+      imp.disabled=true;
+      try {await importJSON(file);} catch(e){console.error(e);alert("Importation annulée : "+e.message);}
+      finally {imp.disabled=false;}
+    });
+    exp.addEventListener("click",()=>{if(!authorize("Exporter postes"))return;try{exportJSON();}catch(e){alert(e.message);}});
+    parent.append(input,imp,exp);
+    return true;
+  }
+  document.addEventListener("DOMContentLoaded",()=>{
+    if(install())return;
+    let attempts=0;
+    const timer=setInterval(()=>{if(install() || ++attempts>=60)clearInterval(timer);},100);
+  });
+})();
+</script>
+<!-- ROOM_LAYOUT_IO_PIN_END -->
 </body>
 </html>

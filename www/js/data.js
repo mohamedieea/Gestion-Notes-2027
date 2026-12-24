@@ -161,6 +161,20 @@ class DataStore {
     }
   }
 
+
+  // Sauvegarde explicite, avec confirmation Supabase (ne change pas save()).
+  async saveAndSync() {
+    if (!window.SupabaseDB || typeof window.SupabaseDB.setParametre !== "function") {
+      throw new Error("Connexion Supabase indisponible.");
+    }
+    const snapshot = JSON.stringify(this.state);
+    await window.SupabaseDB.setParametre(
+      "etat_gestion_notes", snapshot, "État complet de l'application Gestion Notes"
+    );
+    localStorage.setItem(STORAGE_KEY, snapshot);
+    return true;
+  }
+
   reset() {
     localStorage.removeItem(STORAGE_KEY);
     this.state = this.load();

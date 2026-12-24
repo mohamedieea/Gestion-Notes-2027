@@ -537,37 +537,47 @@
     });
   }
 
-  function saveMajPostes(app) {
+  async function saveMajPostes(app) {
     const cls = document.getElementById("maj-postes-classe")?.value;
-    if (!cls || !app || !app.store) return;
-
+    if (!cls || !app?.store) return;
     const students = app.store.getClassStudents(cls);
-    const assignedMap = new Map();
-
-    document.querySelectorAll("#maj-postes-grid tbody tr").forEach((tr) => {
-      assignedMap.set(tr.dataset.mat, getRowAssignment(tr));
-    });
-
-    students.forEach((stu) => {
-      if (!assignedMap.has(stu.matricule)) return;
-      const a = assignedMap.get(stu.matricule);
-      if (a) {
-        stu.poste = a.poste;
-        stu.seat = a.seat;
-      } else {
-        stu.poste = "";
-        stu.seat = 1;
+    const before = students.map(s => ({s, poste:s.poste, seat:s.seat}));
+    const rows = [...document.querySelectorAll("#maj-postes-grid tbody tr")];
+    const selected = new Map();
+    const occupied = new Set();
+    const btn = document.getElementById("btn-maj-postes-save");
+    try {
+      if (btn) { btn.disabled = true; btn.textContent = "Synchronisation Supabase..."; }
+      for (const tr of rows) {
+        const mat = tr.dataset.mat;
+        if (!mat || selected.has(mat)) throw new Error("Code Massar absent ou dupliqué.");
+        const a = getRowAssignment(tr);
+        if (a) {
+          const key = a.poste + "-" + a.seat;
+          if (occupied.has(key)) throw new Error("Place attribuée deux fois : " + key);
+          occupied.add(key);
+        }
+        selected.set(mat, a);
       }
-    });
-
-    app.store.save();
-    if (typeof app.setTpDirty === "function") app.setTpDirty(false);
-
-    const tpClasse = document.getElementById("tp-classe");
-    if (tpClasse) tpClasse.value = cls;
-
-    app.refreshAllViews();
-    app.showToast(`✅ Postes enregistrés et synchronisés pour ${cls}.`);
+      for (const stu of students) {
+        if (!selected.has(stu.matricule)) continue;
+        const a = selected.get(stu.matricule);
+        stu.poste = a ? a.poste : "";
+        stu.seat = a ? a.seat : 1;
+      }
+      await app.store.saveAndSync();
+      if (typeof app.setTpDirty === "function") app.setTpDirty(false);
+      const tp = document.getElementById("tp-classe");
+      if (tp) tp.value = cls;
+      app.refreshAllViews();
+      app.showToast?.("Postes de " + cls + " confirmés sur Supabase.");
+    } catch (err) {
+      before.forEach(({s,poste,seat}) => {s.poste=poste;s.seat=seat;});
+      console.error(err);
+      alert("Sauvegarde Supabase échouée : " + err.message);
+    } finally {
+      if (btn) {btn.disabled=false;btn.textContent="💾 Enregistrer & Actualiser";}
+    }
   }
 
   function installIntoApp(app) {
