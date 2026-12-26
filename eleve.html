@@ -103,42 +103,49 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "gestion_notes_ibn_alyassamine_v8";
+    /* ============================================================
+       CONSTANTES & ÉTAT GLOBAL
+       ============================================================ */
+    const STORAGE_KEY    = "gestion_notes_ibn_alyassamine_v8";
     const MULTI_LOCAL_KEY = "gn_quiz_multi_config_v1";
     const MULTI_CLOUD_KEY = "quiz_multi_config_v1";
-    const PROFILES_KEY = "gn_quiz_profiles_local_v1";
+    const PROFILES_KEY    = "gn_quiz_profiles_local_v1";
 
     const DEFAULT_QUIZ_META = {
-      systeme: { label: "Système d'exploitation", link: "www/systeme/index.html" },
-      word: { label: "Microsoft Word", link: "www/qcm-word/1/qcm1.html" },
-      excel: { label: "Microsoft Excel", link: "www/qcm-excel/1/qcm1.html" },
-      "word-1": { label: "Word — Quiz 1", link: "www/qcm-word/1/qcm1.html" },
-      "word-2": { label: "Word — Quiz 2", link: "www/qcm-word/2/qcm2.html" },
-      "word-3": { label: "Word — Quiz 3", link: "www/qcm-word/3/qcm3.html" },
-      "word-4": { label: "Word — Quiz 4", link: "www/qcm-word/4/qcm4.html" },
-      "word-5": { label: "Word — Quiz 5", link: "www/qcm-word/5/qcm5.html" },
-      "word-6": { label: "Word — Quiz 6", link: "www/qcm-word/6/qcm6.html" },
-      "excel-1": { label: "Excel — Quiz 1", link: "www/qcm-excel/1/qcm1.html" },
-      "excel-2": { label: "Excel — Quiz 2", link: "www/qcm-excel/2/qcm2.html" },
-      "excel-3": { label: "Excel — Quiz 3", link: "www/qcm-excel/3/qcm3.html" },
-      "excel-4": { label: "Excel — Quiz 4", link: "www/qcm-excel/4/qcm4.html" },
-      "excel-5": { label: "Excel — Quiz 5", link: "www/qcm-excel/5/qcm5.html" },
-      "excel-6": { label: "Excel — Quiz 6", link: "www/qcm-excel/6/qcm6.html" }
+      systeme:  { label: "Système d'exploitation", link: "www/systeme/index.html" },
+      word:     { label: "Microsoft Word",         link: "www/qcm-word/1/qcm1.html" },
+      excel:    { label: "Microsoft Excel",        link: "www/qcm-excel/1/qcm1.html" },
+      "word-1": { label: "Word — Quiz 1",          link: "www/qcm-word/1/qcm1.html" },
+      "word-2": { label: "Word — Quiz 2",          link: "www/qcm-word/2/qcm2.html" },
+      "word-3": { label: "Word — Quiz 3",          link: "www/qcm-word/3/qcm3.html" },
+      "word-4": { label: "Word — Quiz 4",          link: "www/qcm-word/4/qcm4.html" },
+      "word-5": { label: "Word — Quiz 5",          link: "www/qcm-word/5/qcm5.html" },
+      "word-6": { label: "Word — Quiz 6",          link: "www/qcm-word/6/qcm6.html" },
+      "excel-1": { label: "Excel — Quiz 1",        link: "www/qcm-excel/1/qcm1.html" },
+      "excel-2": { label: "Excel — Quiz 2",        link: "www/qcm-excel/2/qcm2.html" },
+      "excel-3": { label: "Excel — Quiz 3",        link: "www/qcm-excel/3/qcm3.html" },
+      "excel-4": { label: "Excel — Quiz 4",        link: "www/qcm-excel/4/qcm4.html" },
+      "excel-5": { label: "Excel — Quiz 5",        link: "www/qcm-excel/5/qcm5.html" },
+      "excel-6": { label: "Excel — Quiz 6",        link: "www/qcm-excel/6/qcm6.html" }
     };
 
-    let appState = null;
-    let currentClass = "";
-    let currentStudent = null;
-    let activeQuizKey = null;
+    let appState          = null;
+    let currentClass      = "";
+    let currentStudent    = null;
+    let activeQuizKey     = null;
     let activeQuizResolvedUrl = "";
     let activeQuizAttemptToken = "";
     let lastRecordedAttemptSig = "";
 
+    /* ============================================================
+       UTILITAIRES
+       ============================================================ */
     function parseDateSafe(val) {
       if (!val) return null;
       if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
       const s = String(val).trim();
       if (!s) return null;
+      // Format FR : DD/MM/YYYY [HH:mm[:ss]]
       const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
       if (m) {
         const d = new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
@@ -170,36 +177,43 @@
       if (mKey) {
         const fam = mKey[1].toLowerCase();
         const n = mKey[2];
-        return { label: `${fam === "word" ? "Word" : "Excel"} — Quiz ${n}`, link: url || `www/qcm-${fam}/${n}/qcm${n}.html` };
+        return {
+          label: `${fam === "word" ? "Word" : "Excel"} — Quiz ${n}`,
+          link: url || `www/qcm-${fam}/${n}/qcm${n}.html`
+        };
       }
       return { label: key || "Quiz", link: url || "www/systeme/index.html" };
     }
 
     function normaliserLienQuiz(lien, fallbackKey) {
       const url = (lien || "").trim();
-      if (url && url !== "index.html" && url !== "index_2.html") {
-        return url;
-      }
+      if (url && url !== "index.html" && url !== "index_2.html") return url;
       return inferQuizMeta(fallbackKey, "").link;
     }
 
-    function isFileProtocol() {
-      return window.location.protocol === "file:";
-    }
+    function isFileProtocol() { return window.location.protocol === "file:"; }
 
     function afficherAvertissementProtocol() {
       const msg = `⚠️ Mode fichier local détecté. Lancez un serveur HTTP : <code>python -m http.server 8000</code> puis ouvrez <code>http://localhost:8000/eleve.html</code>`;
       const warnLogin = document.getElementById("protocol-warning-login");
-      if (warnLogin && isFileProtocol()) {
-        warnLogin.innerHTML = msg;
-        warnLogin.style.display = "block";
-      }
+      if (warnLogin && isFileProtocol()) { warnLogin.innerHTML = msg; warnLogin.style.display = "block"; }
       const warnStudent = document.getElementById("protocol-warning-student");
-      if (warnStudent && isFileProtocol()) {
-        warnStudent.style.display = "block";
-      }
+      if (warnStudent && isFileProtocol()) { warnStudent.style.display = "block"; }
     }
 
+    function safeJsonParse(value, label) {
+      if (value === null || value === undefined) return null;
+      if (typeof value === "object") return value;
+      if (typeof value === "string") {
+        try { return JSON.parse(value); }
+        catch (e) { console.warn(`[ELEVE] JSON invalide pour "${label}":`, e.message); return null; }
+      }
+      return null;
+    }
+
+    /* ============================================================
+       PERSISTANCE (local + Supabase)
+       ============================================================ */
     function mergeStudentEssays(cloudStudent, localStudent) {
       if (!localStudent) return cloudStudent;
       const cloudMap = cloudStudent.quiz_essais_by_quiz || {};
@@ -222,19 +236,6 @@
       return cloudStudent;
     }
 
-    function safeJsonParse(value, label) {
-      if (value === null || value === undefined) return null;
-      if (typeof value === "object") return value;
-      if (typeof value === "string") {
-        try { return JSON.parse(value); }
-        catch (e) {
-          console.warn(`[ELEVE] JSON invalide pour "${label}":`, e.message);
-          return null;
-        }
-      }
-      return null;
-    }
-
     async function chargerBaseDonnees() {
       let localState = null;
       try {
@@ -245,6 +246,7 @@
       if (window.SupabaseDB && typeof window.SupabaseDB.fetchParametres === "function") {
         try {
           const params = await window.SupabaseDB.fetchParametres();
+
           if (params && params.etat_gestion_notes) {
             const cloudState = safeJsonParse(params.etat_gestion_notes, "etat_gestion_notes");
             if (cloudState && cloudState.students) {
@@ -291,12 +293,13 @@
             JSON.stringify(appState),
             "État complet de l'application Gestion Notes"
           );
-        } catch (e) {
-          console.error("Erreur sync Supabase :", e);
-        }
+        } catch (e) { console.error("Erreur sync Supabase :", e); }
       }
     }
 
+    /* ============================================================
+       CONFIGURATION DES QUIZ
+       ============================================================ */
     function parseBoolStrict(val) {
       if (val === undefined || val === null) return undefined;
       if (typeof val === "boolean") return val;
@@ -352,7 +355,7 @@
           semestre: mc.semestre || ml.semestre || sp.semestre || lp["qa-semestre"] || lp.semestre || "S1",
           colonne: mc.colonne || ml.colonne || sp.colonne || lp["qa-colonne"] || lp.colonne || "activite",
           date_debut: mc.debut || ml.debut || sp.date_debut || lp["qa-date-debut"] || "",
-          date_fin: mc.fin || ml.fin || sp.date_fin || lp["qa-date-fin"] || "",
+          date_fin:   mc.fin   || ml.fin   || sp.date_fin   || lp["qa-date-fin"]   || "",
           max_essais: parseInt(mc.essais || ml.essais || sp.max_essais || lp["qa-max-essais"] || 3, 10) || 3,
           lien_quiz: normaliserLienQuiz(lienRaw, key)
         });
@@ -363,7 +366,7 @@
       const qc = appState && appState.quiz_config;
       if (!hasMulti && seenKeys.size === 0 && qc && (qc.titre || qc.lien_quiz || qc.active)) {
         const lien = normaliserLienQuiz(qc.lien_quiz, "systeme");
-        const key = lien.includes("word") ? "word" : lien.includes("excel") ? "excel" : "systeme";
+        const key  = lien.includes("word") ? "word" : lien.includes("excel") ? "excel" : "systeme";
         const meta = inferQuizMeta(key, lien);
         result.push({
           key,
@@ -372,7 +375,7 @@
           semestre: qc.semestre || "S1",
           colonne: qc.colonne || "activite",
           date_debut: qc.date_debut || "",
-          date_fin: qc.date_fin || "",
+          date_fin:   qc.date_fin   || "",
           max_essais: parseInt(qc.max_essais, 10) || 3,
           lien_quiz: lien
         });
@@ -381,6 +384,9 @@
       return result;
     }
 
+    /* ============================================================
+       ESSAIS & MOYENNES
+       ============================================================ */
     function getStudentQuizEssays(student, quizKey) {
       if (!student) return [];
       if (student.quiz_essais_by_quiz && Array.isArray(student.quiz_essais_by_quiz[quizKey])) {
@@ -432,13 +438,13 @@
       });
     }
 
+    /* ============================================================
+       CONNEXION
+       ============================================================ */
     async function seConnecterEleve() {
       const status = document.getElementById("login-status");
       const code = document.getElementById("massar-input").value.trim().toUpperCase();
-      if (!code) {
-        status.textContent = "Veuillez saisir votre Code Massar.";
-        return;
-      }
+      if (!code) { status.textContent = "Veuillez saisir votre Code Massar."; return; }
 
       status.style.color = "#2563eb";
       status.textContent = "Vérification en cours...";
@@ -454,7 +460,7 @@
         if (!Array.isArray(list)) continue;
         const found = list.find((s) => (s.matricule || "").trim().toUpperCase() === code);
         if (found) {
-          currentClass = cls;
+          currentClass   = cls;
           currentStudent = found;
           afficherInterfaceEleve();
           return;
@@ -465,17 +471,22 @@
       status.textContent = "Code Massar introuvable.";
     }
 
+    /* ============================================================
+       AFFICHAGE DE L'INTERFACE ÉLÈVE
+       ============================================================ */
     function afficherInterfaceEleve() {
       document.getElementById("login-view").style.display = "none";
       document.getElementById("student-view").style.display = "block";
 
       const allQuizzes = getConfiguredQuizzes();
       const activeQuizzes = allQuizzes.filter((q) => q.active);
-      const semRef = (activeQuizzes[0] && activeQuizzes[0].semestre) || (appState.quiz_config && appState.quiz_config.semestre) || "S1";
+      const semRef = (activeQuizzes[0] && activeQuizzes[0].semestre)
+        || (appState.quiz_config && appState.quiz_config.semestre) || "S1";
       const notes = (currentStudent.notes && currentStudent.notes[semRef]) || {};
 
       document.getElementById("st-fullname").textContent = `👋 ${currentStudent.nom}`;
-      document.getElementById("st-meta").textContent = `Classe : ${currentClass} | Code Massar : ${currentStudent.matricule} | Semestre : ${semRef}`;
+      document.getElementById("st-meta").textContent =
+        `Classe : ${currentClass} | Code Massar : ${currentStudent.matricule} | Semestre : ${semRef}`;
 
       const cols = [
         { k: "cc1", l: "C1" }, { k: "cc2", l: "C2" }, { k: "activite", l: "Activité" },
@@ -499,15 +510,15 @@
       const now = new Date();
       activeQuizzes.forEach((q) => {
         const debut = parseDateSafe(q.date_debut);
-        const fin = parseDateSafe(q.date_fin);
+        const fin   = parseDateSafe(q.date_fin);
         const essais = getStudentQuizEssays(currentStudent, q.key);
-        const faits = essais.length;
-        const moy = moyenneEssais(essais);
+        const faits  = essais.length;
+        const moy    = moyenneEssais(essais);
         const moyTxt = moy !== null ? `${moy.toFixed(2)} / 20` : "-";
 
-        let etatHtml = "";
-        let disabled = false;
-        let btnLabel = `Démarrer l'essai N°${faits + 1}`;
+        let etatHtml  = "";
+        let disabled  = false;
+        let btnLabel  = `Démarrer l'essai N°${faits + 1}`;
 
         if (debut && now < debut) {
           etatHtml = `⏳ Ouvre le ${debut.toLocaleString("fr-FR")}`;
@@ -543,15 +554,19 @@
       });
     }
 
+    /* ============================================================
+       DÉMARRAGE / FERMETURE D'UN QUIZ
+       ============================================================ */
     function demarrerEvaluation(quizObj) {
       activeQuizKey = quizObj.key;
       const container = document.getElementById("quiz-container");
-      const frame = document.getElementById("quiz-frame");
-      const banner = document.getElementById("active-quiz-banner");
+      const frame     = document.getElementById("quiz-frame");
+      const banner    = document.getElementById("active-quiz-banner");
 
       const url = quizObj.lien_quiz;
-      activeQuizResolvedUrl = url;
-      activeQuizAttemptToken = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      activeQuizResolvedUrl      = url;
+      activeQuizAttemptToken     = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      lastRecordedAttemptSig     = "";
 
       banner.innerHTML = `Quiz : ${quizObj.titre} → ${quizObj.colonne} <em style="color:#93c5fd; font-size:0.85rem;">🔗 ${url}</em>`;
       container.style.display = "block";
@@ -563,37 +578,54 @@
       afficherInterfaceEleve();
     }
 
+    /**
+     * Observe le contenu de l'iframe (même origine uniquement).
+     * Extrait la note même si elle est affichée sur plusieurs lignes :
+     *   Votre note:
+     *       1
+     *      ---
+     *       20
+     */
     function surveillerIframeQuiz(frame) {
       if (!frame) return;
       try {
         const doc = frame.contentDocument || frame.contentWindow.document;
         if (!doc) return;
+
         let userInteracted = false;
-        let lastSentScore = "";
+        let lastSentScore  = "";
 
         const check = () => {
           if (!userInteracted) return;
           const txt = (doc.body && doc.body.innerText) || "";
-          const m = txt.match(/Votre\s+note\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*20/i);
-          if (m) {
-            const scoreStr = m[1].replace(",", ".");
-            if (scoreStr !== lastSentScore) {
-              lastSentScore = scoreStr;
-              enregistrerResultatQuiz({
-                type: "QUIZ_RESULT",
-                quizKey: activeQuizKey,
-                quizUrl: activeQuizResolvedUrl,
-                note: parseFloat(scoreStr),
-                maxScore: 20
-              });
-            }
-          }
+          const idx = txt.search(/Votre\s+note/i);
+          if (idx === -1) return;
+
+          // On regarde 150 caractères après "Votre note"
+          const extrait = txt.slice(idx, idx + 150);
+          const nombres = extrait.match(/\d+(?:[.,]\d+)?/g);
+          if (!nombres || !nombres.length) return;
+
+          const num = parseFloat(nombres[0].replace(",", "."));
+          const den = nombres[1] ? parseFloat(nombres[1].replace(",", ".")) : 20;
+          if (Number.isNaN(num) || Number.isNaN(den) || den <= 0) return;
+
+          const score20 = Math.max(0, Math.min(20, +((num / den) * 20).toFixed(2)));
+          const sig = `${activeQuizAttemptToken}|${score20}`;
+          if (sig === lastSentScore) return;
+          lastSentScore = sig;
+
+          enregistrerResultatQuiz({
+            type: "QUIZ_RESULT",
+            quizKey: activeQuizKey,
+            quizUrl: activeQuizResolvedUrl,
+            note: score20,
+            maxScore: 20
+          });
         };
 
-        doc.addEventListener("click", () => {
-          userInteracted = true;
-          setTimeout(check, 250);
-        }, true);
+        doc.addEventListener("click", () => { userInteracted = true; setTimeout(check, 250); }, true);
+        doc.addEventListener("keydown", () => { userInteracted = true; }, true);
 
         const obs = new MutationObserver(check);
         if (doc.body) obs.observe(doc.body, { childList: true, subtree: true, characterData: true });
@@ -604,10 +636,7 @@
     }
 
     function ouvrirQuizNouvelOnglet() {
-      if (!activeQuizResolvedUrl) {
-        alert("Aucun quiz actif.");
-        return;
-      }
+      if (!activeQuizResolvedUrl) { alert("Aucun quiz actif."); return; }
       window.open(activeQuizResolvedUrl, "_blank", "noopener,noreferrer");
     }
 
@@ -628,6 +657,9 @@
       afficherInterfaceEleve();
     }
 
+    /* ============================================================
+       RÉCEPTION DES RÉSULTATS DE QUIZ
+       ============================================================ */
     function extrairePayloadQuiz(data) {
       if (!data) return null;
       let d = data;
@@ -642,7 +674,8 @@
       if (typeof d !== "object") return null;
 
       const type = String(d.type || "").toUpperCase();
-      const hasScore = d.note !== undefined || d.score !== undefined || d.resultat !== undefined || d.moyenne !== undefined;
+      const hasScore = d.note !== undefined || d.score !== undefined
+        || d.resultat !== undefined || d.moyenne !== undefined;
       const isQuizEvent = /QUIZ_(RESULT|COMPLETED|DONE|SCORE)|SCORE_UPDATE|RESULTAT/.test(type);
 
       if (!hasScore && !isQuizEvent) return null;
@@ -663,11 +696,7 @@
         for (const list of Object.values(appState.students)) {
           if (!Array.isArray(list)) continue;
           const match = list.find((s) => String(s.matricule || "").trim().toUpperCase() === mat);
-          if (match) {
-            eleve = match;
-            currentStudent = match;
-            break;
-          }
+          if (match) { eleve = match; currentStudent = match; break; }
         }
       }
       if (!eleve) return;
@@ -688,11 +717,15 @@
         } else if (activeObj && d.quizUrl && activeObj.lien_quiz && d.quizUrl.includes(activeObj.lien_quiz)) {
           quizObj = activeObj;
         } else {
-          quizObj = allQuizzes.find((q) => q.key.toLowerCase() === rawId) || activeObj || { key: activeQuizKey };
+          quizObj = allQuizzes.find((q) => q.key.toLowerCase() === rawId)
+            || activeObj || { key: activeQuizKey };
         }
       } else {
         if (rawId && !genericIds.has(rawId)) {
-          quizObj = allQuizzes.find((q) => q.key.toLowerCase() === rawId || (q.lien_quiz && q.lien_quiz.toLowerCase().includes(rawId)));
+          quizObj = allQuizzes.find((q) =>
+            q.key.toLowerCase() === rawId ||
+            (q.lien_quiz && q.lien_quiz.toLowerCase().includes(rawId))
+          );
         }
         if (!quizObj) quizObj = allQuizzes.find((q) => q.active) || null;
       }
@@ -705,17 +738,23 @@
         max_essais: (appState.quiz_config && appState.quiz_config.max_essais) || 3
       };
 
-      const rawNote = d.note !== undefined ? d.note : (d.score !== undefined ? d.score : (d.resultat !== undefined ? d.resultat : d.moyenne));
+      const rawNote = d.note !== undefined ? d.note
+        : (d.score !== undefined ? d.score
+          : (d.resultat !== undefined ? d.resultat : d.moyenne));
       let noteObtenue = parseFloat(String(rawNote).replace(",", "."));
       if (Number.isNaN(noteObtenue)) return;
 
-      const rawMax = d.maxScore !== undefined ? d.maxScore : (d.max !== undefined ? d.max : (d.total !== undefined ? d.total : (d.sur !== undefined ? d.sur : 20)));
+      const rawMax = d.maxScore !== undefined ? d.maxScore
+        : (d.max !== undefined ? d.max
+          : (d.total !== undefined ? d.total
+            : (d.sur !== undefined ? d.sur : 20)));
       const maxScore = parseFloat(String(rawMax).replace(",", "."));
       if (!Number.isNaN(maxScore) && maxScore > 0 && maxScore !== 20) {
         noteObtenue = (noteObtenue / maxScore) * 20;
       }
       noteObtenue = Math.max(0, Math.min(20, +noteObtenue.toFixed(2)));
 
+      // Anti-doublon par jeton de tentative
       const attemptSig = `${eleve.matricule}|${quizKey}|${noteObtenue}|${activeQuizAttemptToken}`;
       if (attemptSig === lastRecordedAttemptSig) return;
       lastRecordedAttemptSig = attemptSig;
@@ -744,6 +783,9 @@
       catch (err) { console.error("[ELEVE] Erreur Supabase :", err); }
     }
 
+    /* ============================================================
+       ÉCOUTE POSTMESSAGE + ÉVÉNEMENTS
+       ============================================================ */
     window.addEventListener("message", (event) => {
       enregistrerResultatQuiz(event.data);
     });
