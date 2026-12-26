@@ -201,6 +201,114 @@
 })();
 </script>
 <!-- QUIZ_BRIDGE_END -->
+<!-- QUIZ_BRIDGE_V1 -->
+<script>
+(function () {
+  "use strict";
+
+  let dernierEnvoi = "";
+
+  function devinerQuizKey() {
+    const p = window.location.pathname.replace(/\\/g, "/");
+    const m = p.match(/qcm-(word|excel)\/(\d+)\//i);
+    if (m) return m[1].toLowerCase() + "-" + m[2];
+    if (/systeme/i.test(p)) return "systeme";
+    return "";
+  }
+
+  function envoyerNote(note, maxScore) {
+    let n = parseFloat(String(note).replace(",", "."));
+    if (isNaN(n)) return;
+
+    let max = parseFloat(String(maxScore !== undefined ? maxScore : 20).replace(",", "."));
+    if (isNaN(max) || max <= 0) max = 20;
+
+    n = (n / max) * 20;
+    n = Math.max(0, Math.min(20, +n.toFixed(2)));
+
+    const key = devinerQuizKey();
+    const signature = key + "|" + n;
+    if (signature === dernierEnvoi) return;
+    dernierEnvoi = signature;
+
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: "QUIZ_RESULT",
+          quizKey: key,
+          quizUrl: window.location.href,
+          note: n,
+          maxScore: 20
+        },
+        "*"
+      );
+      console.log("[QUIZ_BRIDGE] Note envoyée au portail :", n, "/ 20 (quiz=", key, ")");
+    } else {
+      console.log("[QUIZ_BRIDGE] Aucun parent détecté (ouverture autonome).");
+    }
+  }
+  window.__quizBridgeEnvoyerNote = envoyerNote;
+
+  function verifierNoteDansDOM() {
+    if (!document.body) return;
+    const txt = document.body.innerText || "";
+
+    let m = txt.match(/Votre\s+note\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/i);
+    if (m) { envoyerNote(m[1], m[2]); return; }
+
+    m = txt.match(/(?:Bilan|Score|Résultat|Resultat)\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/i);
+    if (m) { envoyerNote(m[1], m[2]); return; }
+  }
+
+  let interaction = false;
+  document.addEventListener("click", () => { interaction = true; }, true);
+  document.addEventListener("keydown", () => { interaction = true; }, true);
+
+  const observer = new MutationObserver(() => {
+    if (!interaction) return;
+    verifierNoteDansDOM();
+  });
+
+  function demarrerObservation() {
+    if (document.body) {
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", demarrerObservation);
+  } else {
+    demarrerObservation();
+  }
+
+  ["afficherResultat", "calculerScore", "afficherBilan", "showResult", "showScore"]
+    .forEach(function (fnName) {
+      if (typeof window[fnName] === "function") {
+        const orig = window[fnName];
+        window[fnName] = function () {
+          const res = orig.apply(this, arguments);
+          setTimeout(verifierNoteDansDOM, 150);
+          return res;
+        };
+      }
+    });
+
+  const origSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    origSetItem.apply(this, arguments);
+    if (!key) return;
+    if (/score|note|result|bilan/i.test(key)) {
+      const v = parseFloat(String(value).replace(",", "."));
+      if (!isNaN(v)) envoyerNote(v, 20);
+    }
+  };
+})();
+</script>
+
 </body>
 
 <!-- Mirrored from infotc.6te.net/chapitre3/qcm/6/qcm6.html by HTTrack Website Copier/3.x [XR&CO'2014], Tue, 31 Oct 2023 19:34:14 GMT -->

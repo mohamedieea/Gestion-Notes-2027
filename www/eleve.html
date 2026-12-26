@@ -131,16 +131,56 @@
     let currentStudent = null;
     let activeQuizKey = null;
     let activeQuizResolvedUrl = "";
-    let lastRecordedSignature = "";
-    let lastRecordedTime = 0;
+    let activeQuizAttemptToken = "";
+    let lastRecordedAttemptSig = "";
+
+    function parseDateSafe(val) {
+      if (!val) return null;
+      if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+      const s = String(val).trim();
+      if (!s) return null;
+      const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if (m) {
+        const d = new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+        return isNaN(d.getTime()) ? null : d;
+      }
+      const d = new Date(s);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function inferQuizMeta(key, lienRaw) {
+      const url = (lienRaw || "").trim();
+      const mWord = url.match(/qcm-word\/(\d+)\//i);
+      if (mWord) {
+        const n = mWord[1];
+        return { label: `Word — Quiz ${n}`, link: url || `www/qcm-word/${n}/qcm${n}.html` };
+      }
+      const mExcel = url.match(/qcm-excel\/(\d+)\//i);
+      if (mExcel) {
+        const n = mExcel[1];
+        return { label: `Excel — Quiz ${n}`, link: url || `www/qcm-excel/${n}/qcm${n}.html` };
+      }
+      if (/systeme/i.test(url) || /systeme/i.test(key)) {
+        return { label: "Système d'exploitation", link: url || "www/systeme/index.html" };
+      }
+      if (DEFAULT_QUIZ_META[key]) {
+        return { label: DEFAULT_QUIZ_META[key].label, link: url || DEFAULT_QUIZ_META[key].link };
+      }
+      const mKey = String(key || "").match(/^(word|excel)[-_]?(\d+)$/i);
+      if (mKey) {
+        const fam = mKey[1].toLowerCase();
+        const n = mKey[2];
+        return { label: `${fam === "word" ? "Word" : "Excel"} — Quiz ${n}`, link: url || `www/qcm-${fam}/${n}/qcm${n}.html` };
+      }
+      return { label: key || "Quiz", link: url || "www/systeme/index.html" };
+    }
 
     function normaliserLienQuiz(lien, fallbackKey) {
       const url = (lien || "").trim();
-      const def = (DEFAULT_QUIZ_META[fallbackKey] && DEFAULT_QUIZ_META[fallbackKey].link) || "www/systeme/index.html";
-      if (!url || url === "index.html" || url === "index_2.html") {
-        return def;
+      if (url && url !== "index.html" && url !== "index_2.html") {
+        return url;
       }
-      return url;
+      return inferQuizMeta(fallbackKey, "").link;
     }
 
     function isFileProtocol() {
@@ -149,13 +189,11 @@
 
     function afficherAvertissementProtocol() {
       const msg = `⚠️ Mode fichier local détecté. Lancez un serveur HTTP : <code>python -m http.server 8000</code> puis ouvrez <code>http://localhost:8000/eleve.html</code>`;
-
       const warnLogin = document.getElementById("protocol-warning-login");
       if (warnLogin && isFileProtocol()) {
         warnLogin.innerHTML = msg;
         warnLogin.style.display = "block";
       }
-
       const warnStudent = document.getElementById("protocol-warning-student");
       if (warnStudent && isFileProtocol()) {
         warnStudent.style.display = "block";
@@ -188,9 +226,8 @@
       if (value === null || value === undefined) return null;
       if (typeof value === "object") return value;
       if (typeof value === "string") {
-        try {
-          return JSON.parse(value);
-        } catch (e) {
+        try { return JSON.parse(value); }
+        catch (e) {
           console.warn(`[ELEVE] JSON invalide pour "${label}":`, e.message);
           return null;
         }
@@ -208,7 +245,6 @@
       if (window.SupabaseDB && typeof window.SupabaseDB.fetchParametres === "function") {
         try {
           const params = await window.SupabaseDB.fetchParametres();
-
           if (params && params.etat_gestion_notes) {
             const cloudState = safeJsonParse(params.etat_gestion_notes, "etat_gestion_notes");
             if (cloudState && cloudState.students) {
@@ -230,9 +266,7 @@
             if (multiCloud && typeof multiCloud === "object") {
               appState = appState || {};
               appState.quiz_multi_config = multiCloud;
-              try {
-                localStorage.setItem(MULTI_LOCAL_KEY, JSON.stringify(multiCloud));
-              } catch (e) {}
+              try { localStorage.setItem(MULTI_LOCAL_KEY, JSON.stringify(multiCloud)); } catch (e) {}
             }
           }
 
@@ -279,15 +313,13 @@
       let multiLocal = {};
       try { multiLocal = JSON.parse(localStorage.getItem(MULTI_LOCAL_KEY) || "{}"); } catch (e) {}
       const multiCloud = (appState && appState.quiz_multi_config && typeof appState.quiz_multi_config === "object")
-        ? appState.quiz_multi_config
-        : {};
+        ? appState.quiz_multi_config : {};
 
       let localProfiles = {};
       try { localProfiles = JSON.parse(localStorage.getItem(PROFILES_KEY) || "{}"); } catch (e) {}
 
       const stateProfiles = (appState && (appState.quiz_profiles || appState.quiz_catalog))
-        ? (appState.quiz_profiles || appState.quiz_catalog)
-        : {};
+        ? (appState.quiz_profiles || appState.quiz_catalog) : {};
 
       const allKeys = new Set([
         ...Object.keys(multiCloud),
@@ -310,8 +342,8 @@
           parseBoolStrict(lp["qa-active"]) ??
           false;
 
-        const meta = DEFAULT_QUIZ_META[key] || { label: key, link: "www/systeme/index.html" };
-        const lienRaw = mc.lien || ml.lien || sp.lien_quiz || sp.lien || lp["qa-lien-quiz"] || lp.lien_quiz || meta.link;
+        const lienRaw = mc.lien || ml.lien || sp.lien_quiz || sp.lien || lp["qa-lien-quiz"] || lp.lien_quiz || "";
+        const meta = inferQuizMeta(key, lienRaw);
 
         result.push({
           key,
@@ -332,10 +364,11 @@
       if (!hasMulti && seenKeys.size === 0 && qc && (qc.titre || qc.lien_quiz || qc.active)) {
         const lien = normaliserLienQuiz(qc.lien_quiz, "systeme");
         const key = lien.includes("word") ? "word" : lien.includes("excel") ? "excel" : "systeme";
+        const meta = inferQuizMeta(key, lien);
         result.push({
           key,
           active: Boolean(qc.active),
-          titre: qc.titre || DEFAULT_QUIZ_META[key].label,
+          titre: qc.titre || meta.label,
           semestre: qc.semestre || "S1",
           colonne: qc.colonne || "activite",
           date_debut: qc.date_debut || "",
@@ -465,8 +498,8 @@
 
       const now = new Date();
       activeQuizzes.forEach((q) => {
-        const debut = q.date_debut ? new Date(q.date_debut) : null;
-        const fin = q.date_fin ? new Date(q.date_fin) : null;
+        const debut = parseDateSafe(q.date_debut);
+        const fin = parseDateSafe(q.date_fin);
         const essais = getStudentQuizEssays(currentStudent, q.key);
         const faits = essais.length;
         const moy = moyenneEssais(essais);
@@ -518,14 +551,56 @@
 
       const url = quizObj.lien_quiz;
       activeQuizResolvedUrl = url;
+      activeQuizAttemptToken = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       banner.innerHTML = `Quiz : ${quizObj.titre} → ${quizObj.colonne} <em style="color:#93c5fd; font-size:0.85rem;">🔗 ${url}</em>`;
       container.style.display = "block";
 
       frame.removeAttribute("srcdoc");
+      frame.onload = () => surveillerIframeQuiz(frame);
       frame.src = url;
 
       afficherInterfaceEleve();
+    }
+
+    function surveillerIframeQuiz(frame) {
+      if (!frame) return;
+      try {
+        const doc = frame.contentDocument || frame.contentWindow.document;
+        if (!doc) return;
+        let userInteracted = false;
+        let lastSentScore = "";
+
+        const check = () => {
+          if (!userInteracted) return;
+          const txt = (doc.body && doc.body.innerText) || "";
+          const m = txt.match(/Votre\s+note\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*20/i);
+          if (m) {
+            const scoreStr = m[1].replace(",", ".");
+            if (scoreStr !== lastSentScore) {
+              lastSentScore = scoreStr;
+              enregistrerResultatQuiz({
+                type: "QUIZ_RESULT",
+                quizKey: activeQuizKey,
+                quizUrl: activeQuizResolvedUrl,
+                note: parseFloat(scoreStr),
+                maxScore: 20
+              });
+            }
+          }
+        };
+
+        doc.addEventListener("click", () => {
+          userInteracted = true;
+          setTimeout(check, 250);
+        }, true);
+
+        const obs = new MutationObserver(check);
+        if (doc.body) obs.observe(doc.body, { childList: true, subtree: true, characterData: true });
+        frame.__quizObserver = obs;
+      } catch (e) {
+        // Cross-origin ou file:// : on s'appuie sur postMessage
+      }
     }
 
     function ouvrirQuizNouvelOnglet() {
@@ -537,21 +612,46 @@
     }
 
     function fermerQuizActif() {
-      activeQuizKey = null;
-      activeQuizResolvedUrl = "";
       const frame = document.getElementById("quiz-frame");
-      const container = document.getElementById("quiz-container");
       if (frame) {
+        if (frame.__quizObserver) {
+          try { frame.__quizObserver.disconnect(); } catch (e) {}
+          frame.__quizObserver = null;
+        }
+        frame.onload = null;
         frame.src = "about:blank";
         frame.removeAttribute("srcdoc");
       }
-      if (container) container.style.display = "none";
+      activeQuizKey = null;
+      activeQuizResolvedUrl = "";
+      document.getElementById("quiz-container").style.display = "none";
       afficherInterfaceEleve();
     }
 
-    window.addEventListener("message", async (event) => {
-      const d = event.data;
-      if (!d || (d.type !== "QUIZ_RESULT" && d.type !== "QUIZ_COMPLETED")) return;
+    function extrairePayloadQuiz(data) {
+      if (!data) return null;
+      let d = data;
+      if (typeof d === "string") {
+        try { d = JSON.parse(d); }
+        catch (e) {
+          const m = d.match(/(\d+(?:[.,]\d+)?)/);
+          if (m) return { note: parseFloat(m[1].replace(",", ".")), maxScore: 20 };
+          return null;
+        }
+      }
+      if (typeof d !== "object") return null;
+
+      const type = String(d.type || "").toUpperCase();
+      const hasScore = d.note !== undefined || d.score !== undefined || d.resultat !== undefined || d.moyenne !== undefined;
+      const isQuizEvent = /QUIZ_(RESULT|COMPLETED|DONE|SCORE)|SCORE_UPDATE|RESULTAT/.test(type);
+
+      if (!hasScore && !isQuizEvent) return null;
+      return d;
+    }
+
+    async function enregistrerResultatQuiz(rawData) {
+      const d = extrairePayloadQuiz(rawData);
+      if (!d) return;
 
       if (!appState) {
         appState = { students: {}, quiz_config: { semestre: "S1", colonne: "activite", max_essais: 3 } };
@@ -573,35 +673,52 @@
       if (!eleve) return;
 
       const allQuizzes = getConfiguredQuizzes();
-      const rawId = String(d.quizKey || d.quizId || "").trim();
-      const matchedByLink = rawId
-        ? allQuizzes.find((q) => q.key === rawId || (q.lien_quiz && q.lien_quiz.includes(rawId)))
-        : null;
+      const rawId = String(d.quizKey || d.quizId || d.quiz || "").trim().toLowerCase();
+      const genericIds = new Set(["word", "excel", "systeme", "qcm", "quiz", "activite", ""]);
 
-      const quizKey = (matchedByLink && matchedByLink.key) || activeQuizKey || (allQuizzes.find((q) => q.active)?.key) || "systeme";
-      const quizObj = allQuizzes.find((q) => q.key === quizKey) || {
+      let quizObj = null;
+      if (activeQuizKey) {
+        const activeObj = allQuizzes.find((q) => q.key === activeQuizKey);
+        if (!rawId || genericIds.has(rawId)) {
+          quizObj = activeObj || { key: activeQuizKey };
+        } else if (activeObj && activeObj.key.toLowerCase() === rawId) {
+          quizObj = activeObj;
+        } else if (activeObj && activeObj.lien_quiz && activeObj.lien_quiz.toLowerCase().includes(rawId)) {
+          quizObj = activeObj;
+        } else if (activeObj && d.quizUrl && activeObj.lien_quiz && d.quizUrl.includes(activeObj.lien_quiz)) {
+          quizObj = activeObj;
+        } else {
+          quizObj = allQuizzes.find((q) => q.key.toLowerCase() === rawId) || activeObj || { key: activeQuizKey };
+        }
+      } else {
+        if (rawId && !genericIds.has(rawId)) {
+          quizObj = allQuizzes.find((q) => q.key.toLowerCase() === rawId || (q.lien_quiz && q.lien_quiz.toLowerCase().includes(rawId)));
+        }
+        if (!quizObj) quizObj = allQuizzes.find((q) => q.active) || null;
+      }
+
+      const quizKey = (quizObj && quizObj.key) || activeQuizKey || "systeme";
+      const finalQuizObj = quizObj || allQuizzes.find((q) => q.key === quizKey) || {
         key: quizKey,
         semestre: (appState.quiz_config && appState.quiz_config.semestre) || "S1",
         colonne: (appState.quiz_config && appState.quiz_config.colonne) || "activite",
         max_essais: (appState.quiz_config && appState.quiz_config.max_essais) || 3
       };
 
-      const rawNote = d.note !== undefined ? d.note : d.score;
-      let noteObtenue = parseFloat(rawNote);
+      const rawNote = d.note !== undefined ? d.note : (d.score !== undefined ? d.score : (d.resultat !== undefined ? d.resultat : d.moyenne));
+      let noteObtenue = parseFloat(String(rawNote).replace(",", "."));
       if (Number.isNaN(noteObtenue)) return;
 
-      const maxScore = parseFloat(d.maxScore);
+      const rawMax = d.maxScore !== undefined ? d.maxScore : (d.max !== undefined ? d.max : (d.total !== undefined ? d.total : (d.sur !== undefined ? d.sur : 20)));
+      const maxScore = parseFloat(String(rawMax).replace(",", "."));
       if (!Number.isNaN(maxScore) && maxScore > 0 && maxScore !== 20) {
         noteObtenue = (noteObtenue / maxScore) * 20;
       }
       noteObtenue = Math.max(0, Math.min(20, +noteObtenue.toFixed(2)));
 
-      // Anti-doublon si le quiz émet deux événements identiques à la suite
-      const signature = `${eleve.matricule}:${quizKey}:${noteObtenue}`;
-      const nowMs = Date.now();
-      if (signature === lastRecordedSignature && nowMs - lastRecordedTime < 3000) return;
-      lastRecordedSignature = signature;
-      lastRecordedTime = nowMs;
+      const attemptSig = `${eleve.matricule}|${quizKey}|${noteObtenue}|${activeQuizAttemptToken}`;
+      if (attemptSig === lastRecordedAttemptSig) return;
+      lastRecordedAttemptSig = attemptSig;
 
       if (!eleve.quiz_essais_by_quiz || typeof eleve.quiz_essais_by_quiz !== "object") {
         eleve.quiz_essais_by_quiz = {};
@@ -610,7 +727,7 @@
         ? [...eleve.quiz_essais_by_quiz[quizKey]]
         : (quizKey === "systeme" && Array.isArray(eleve.quiz_essais) ? [...eleve.quiz_essais] : []);
 
-      if (essais.length < quizObj.max_essais) {
+      if (essais.length < finalQuizObj.max_essais) {
         essais.push(noteObtenue);
       }
       eleve.quiz_essais_by_quiz[quizKey] = essais;
@@ -618,19 +735,17 @@
 
       recalculerNotesCibles(eleve, allQuizzes);
 
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      } catch (err) {
-        console.error("[ELEVE] Erreur localStorage :", err);
-      }
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); }
+      catch (err) { console.error("[ELEVE] Erreur localStorage :", err); }
 
       fermerQuizActif();
 
-      try {
-        await sauvegarderBaseDonnees();
-      } catch (err) {
-        console.error("[ELEVE] Erreur Supabase :", err);
-      }
+      try { await sauvegarderBaseDonnees(); }
+      catch (err) { console.error("[ELEVE] Erreur Supabase :", err); }
+    }
+
+    window.addEventListener("message", (event) => {
+      enregistrerResultatQuiz(event.data);
     });
 
     document.getElementById("massar-input").addEventListener("keydown", function (e) {
