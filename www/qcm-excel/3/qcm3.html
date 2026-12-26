@@ -129,34 +129,28 @@
 <script>
 (function () {
   "use strict";
-
   let dernierEnvoi = "";
   let interaction = false;
-  let dernierTexteVu = "";
 
   function devinerQuizKey() {
     const p = window.location.pathname.replace(/\\/g, "/");
     const m = p.match(/qcm-(word|excel)\/(\d+)\//i);
     if (m) return m[1].toLowerCase() + "-" + m[2];
+    if (/systeme/i.test(p)) return "systeme";
     return "";
   }
 
   function envoyerNote(note, maxScore) {
     let n = parseFloat(String(note).replace(",", "."));
     if (isNaN(n)) return;
-
     let max = parseFloat(String(maxScore !== undefined ? maxScore : 20).replace(",", "."));
     if (isNaN(max) || max <= 0) max = 20;
-
-    // Ramène toujours sur 20
     n = (n / max) * 20;
     n = Math.max(0, Math.min(20, +n.toFixed(2)));
-
     const key = devinerQuizKey();
-    const signature = key + "|" + n;
-    if (signature === dernierEnvoi) return;
-    dernierEnvoi = signature;
-
+    const sig = key + "|" + n;
+    if (sig === dernierEnvoi) return;
+    dernierEnvoi = sig;
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({
         type: "QUIZ_RESULT",
@@ -169,89 +163,39 @@
     }
   }
 
-  /**
-   * Extrait la note même si l'affichage est :
-   *   Votre note:
-   *       1
-   *     -----
-   *      20
-   * ou bien "Votre note: 1 / 20".
-   */
   function extraireNote() {
     if (!document.body) return;
     const txt = document.body.innerText || "";
     if (!txt) return;
-
-    // On ne traite que si la mention "Votre note" ou "Bilan" est présente
     const idx = txt.search(/Votre\s+note/i);
     if (idx !== -1) {
-      // On regarde les 150 caractères qui suivent "Votre note"
       const extrait = txt.slice(idx, idx + 150);
-
-      // Méthode 1 : deux nombres consécutifs (numérateur puis dénominateur)
       const nombres = extrait.match(/\d+(?:[.,]\d+)?/g);
-      if (nombres && nombres.length >= 2) {
-        envoyerNote(nombres[0], nombres[1]);
-        return;
-      }
-      if (nombres && nombres.length === 1) {
-        envoyerNote(nombres[0], 20);
-        return;
-      }
+      if (nombres && nombres.length >= 2) { envoyerNote(nombres[0], nombres[1]); return; }
+      if (nombres && nombres.length === 1) { envoyerNote(nombres[0], 20); return; }
     }
-
-    // Fallback : "X / Y" classique
     let m = txt.match(/Votre\s+note\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/i);
-    if (m) { envoyerNote(m[1], m[2]); return; }
-
-    m = txt.match(/(?:Bilan|Score|Résultat|Resultat)\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/i);
     if (m) { envoyerNote(m[1], m[2]); return; }
   }
 
-  // On n'autorise la lecture qu'après une action de l'élève
-  // (évite d'envoyer 0/20 au chargement de la page).
   ["click", "keydown", "change", "input"].forEach(function (ev) {
-    document.addEventListener(ev, function () {
-      interaction = true;
-    }, true);
+    document.addEventListener(ev, function () { interaction = true; }, true);
   });
 
   const observer = new MutationObserver(function () {
     if (!interaction) return;
-    const txt = document.body ? (document.body.innerText || "") : "";
-    if (txt === dernierTexteVu) return;
-    dernierTexteVu = txt;
     extraireNote();
   });
 
   function demarrer() {
     if (document.body) {
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true
-      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     }
   }
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", demarrer);
-  } else {
-    demarrer();
-  }
-
-  // Interception de fonctions globales éventuelles
-  ["afficherResultat", "calculerScore", "afficherBilan", "showResult", "showScore"]
-    .forEach(function (fn) {
-      if (typeof window[fn] === "function") {
-        const orig = window[fn];
-        window[fn] = function () {
-          const r = orig.apply(this, arguments);
-          setTimeout(extraireNote, 200);
-          return r;
-        };
-      }
-    });
+  } else { demarrer(); }
 })();
 </script>
 
