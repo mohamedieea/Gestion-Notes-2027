@@ -632,32 +632,106 @@ function escapeSco(unsafe){
 	
 }
 
-
-/* QUIZ_SCORM_BRIDGE_START */
+/* ELEVE_SCORM_BRIDGE_V4_START */
 (function () {
-  if (typeof window === "undefined" || window.__scormBridgeHooked) return;
-  window.__scormBridgeHooked = true;
+  if (typeof window === "undefined" || window.__eleveScormBridgeV4) return;
+  window.__eleveScormBridgeV4 = true;
 
-  function hookScormFn(name) {
-    const fn = window[name];
-    if (typeof fn !== "function") return;
-    window[name] = function () {
-      const res = fn.apply(this, arguments);
-      try {
-        const rawScore =
-          (window.API && window.API.GetValue && window.API.GetValue("cmi.core.score.raw")) ??
-          window.score ??
-          null;
-        if (rawScore !== null && rawScore !== "" && typeof window.__sendQuizCompleted === "function") {
-          window.__sendQuizCompleted(rawScore, 20, { source: name });
-        }
-      } catch (e) {}
-      return res;
-    };
+  var FIXED_QUIZ_KEY = "excel-3";
+  var lastSentSig = "";
+  var lastSentAt = 0;
+
+  function resolveQuizKey() {
+    if (FIXED_QUIZ_KEY && FIXED_QUIZ_KEY !== "auto") return FIXED_QUIZ_KEY;
+    var p = ((window.location && window.location.pathname) || "").replace(/\\/g, "/").toLowerCase();
+    var m = p.match(/qcm-(word|excel)\/(\d+)\//);
+    if (m) return m[1] + "-" + m[2];
+    if (p.indexOf("/systeme/") !== -1) return "systeme";
+    return "systeme";
   }
 
-  window.addEventListener("load", function () {
-    ["LMSFinish", "Commit", "LMSCommit", "doLMSFinish", "doLMSCommit"].forEach(hookScormFn);
+  function sendScoreToEleve(rawScore, isScale100, source) {
+    var val = parseFloat(String(rawScore).replace(",", "."));
+    if (isNaN(val)) return;
+
+    var note20 = isScale100 ? (val / 100) * 20 : val;
+    note20 = Math.max(0, Math.min(20, Math.round(note20 * 100) / 100));
+
+    var key = resolveQuizKey();
+    var sig = key + "|" + note20;
+    var now = Date.now();
+    if (sig === lastSentSig && (now - lastSentAt) < 3000) return;
+    lastSentSig = sig;
+    lastSentAt = now;
+
+    var payload = {
+      type: "QUIZ_RESULT",
+      quizKey: key,
+      quizId: key,
+      quizUrl: window.location ? window.location.href : "",
+      note: note20,
+      score: note20,
+      maxScore: 20,
+      source: source || "scorm_v4"
+    };
+
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, "*");
+      }
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(payload, "*");
+      }
+      console.log("[ELEVE_BRIDGE_V4] Note transmise :", note20, "/ 20 | quizKey =", key);
+    } catch (err) {
+      console.warn("[ELEVE_BRIDGE_V4] Erreur postMessage :", err);
+    }
+  }
+
+  window.envoyerNoteEleve = function (note20) {
+    sendScoreToEleve(note20, false, "manuel");
+  };
+
+  // 1) Hook direct sur SetScormScore (appelé par Ludiscape sur la page bilan)
+  var origSetScormScore = window.SetScormScore;
+  window.SetScormScore = function (score) {
+    var res = typeof origSetScormScore === "function"
+      ? origSetScormScore.apply(this, arguments)
+      : undefined;
+    sendScoreToEleve(score, true, "SetScormScore");
+    return res;
+  };
+
+  // 2) Hook de sécurité sur SetScormComplete
+  var origSetScormComplete = window.SetScormComplete;
+  window.SetScormComplete = function () {
+    var res = typeof origSetScormComplete === "function"
+      ? origSetScormComplete.apply(this, arguments)
+      : undefined;
+    if (typeof window.scormProcessScore !== "undefined" && window.scormProcessScore !== null) {
+      sendScoreToEleve(window.scormProcessScore, true, "SetScormComplete");
+    }
+    return res;
+  };
+
+  // 3) Filet de sécurité DOM si un quiz n'a pas de bloc <type>note</type>
+  function scanBilanDom() {
+    if (!document.body) return;
+    var txt = (document.body.innerText || "").replace(/\s+/g, " ");
+    var m = txt.match(/Votre\s+note\s*:?\s*(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/i);
+    if (m) {
+      var n = parseFloat(m[1].replace(",", "."));
+      var max = parseFloat(m[2].replace(",", ".")) || 20;
+      if (!isNaN(n) && max > 0) {
+        sendScoreToEleve((n / max) * 20, false, "dom_bilan");
+      }
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", function () {
+    if (!document.body) return;
+    var obs = new MutationObserver(scanBilanDom);
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 })();
-/* QUIZ_SCORM_BRIDGE_END */
+/* ELEVE_SCORM_BRIDGE_V4_END */
