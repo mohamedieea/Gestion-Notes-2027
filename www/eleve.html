@@ -9,7 +9,7 @@
   <script>
     (function () {
       const SUPABASE_URL = "https://jvmvzmexysifivrlmqfm.supabase.co";
-      const SUPABASE_KEY = "sb_publishable_dSf-6hXaFtJXB6eOC6EUsQ_uHxbYnB6";
+      const SUPABASE_KEY = "sb_publishable_dSf-6hXaFtJXB6eOCEUsQ_uHxbYnB6";
       if (window.supabase && typeof window.supabase.createClient === "function") {
         const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
           auth: { persistSession: false, autoRefreshToken: false }
@@ -108,7 +108,6 @@
     const MULTI_CLOUD_KEY = "quiz_multi_config_v1";
     const PROFILES_KEY = "gn_quiz_profiles_local_v1";
 
-    // ✅ Liens par défaut AVEC "www/" — c'est la structure réelle des fichiers
     const DEFAULT_QUIZ_META = {
       systeme: { label: "Système d'exploitation", link: "www/systeme/index.html" },
       word: { label: "Microsoft Word", link: "www/qcm-word/1/qcm1.html" },
@@ -132,6 +131,8 @@
     let currentStudent = null;
     let activeQuizKey = null;
     let activeQuizResolvedUrl = "";
+    let lastRecordedSignature = "";
+    let lastRecordedTime = 0;
 
     function normaliserLienQuiz(lien, fallbackKey) {
       const url = (lien || "").trim();
@@ -142,7 +143,6 @@
       return url;
     }
 
-    // ✅ Détection du mode file:// pour avertir l'utilisateur
     function isFileProtocol() {
       return window.location.protocol === "file:";
     }
@@ -184,10 +184,9 @@
       return cloudStudent;
     }
 
-    // ✅ Parseur sûr : accepte string JSON OU objet déjà parsé
     function safeJsonParse(value, label) {
       if (value === null || value === undefined) return null;
-      if (typeof value === "object") return value; // déjà un objet
+      if (typeof value === "object") return value;
       if (typeof value === "string") {
         try {
           return JSON.parse(value);
@@ -210,7 +209,6 @@
         try {
           const params = await window.SupabaseDB.fetchParametres();
 
-          // ✅ FIX : etat_gestion_notes peut être string OU objet
           if (params && params.etat_gestion_notes) {
             const cloudState = safeJsonParse(params.etat_gestion_notes, "etat_gestion_notes");
             if (cloudState && cloudState.students) {
@@ -227,7 +225,6 @@
             }
           }
 
-          // ✅ FIX : quiz_multi_config_v1 peut être string OU objet
           if (params && params[MULTI_CLOUD_KEY]) {
             const multiCloud = safeJsonParse(params[MULTI_CLOUD_KEY], MULTI_CLOUD_KEY);
             if (multiCloud && typeof multiCloud === "object") {
@@ -513,8 +510,6 @@
       });
     }
 
-    // ✅ FIX : plus de fetch() ici → plus de CORS en file://
-    // L'iframe charge directement l'URL, le navigateur affiche son propre message si erreur
     function demarrerEvaluation(quizObj) {
       activeQuizKey = quizObj.key;
       const container = document.getElementById("quiz-container");
@@ -527,7 +522,6 @@
       banner.innerHTML = `Quiz : ${quizObj.titre} → ${quizObj.colonne} <em style="color:#93c5fd; font-size:0.85rem;">🔗 ${url}</em>`;
       container.style.display = "block";
 
-      // ✅ Charge directement l'URL dans l'iframe
       frame.removeAttribute("srcdoc");
       frame.src = url;
 
@@ -556,7 +550,8 @@
     }
 
     window.addEventListener("message", async (event) => {
-      if (!event.data || event.data.type !== "QUIZ_RESULT") return;
+      const d = event.data;
+      if (!d || (d.type !== "QUIZ_RESULT" && d.type !== "QUIZ_COMPLETED")) return;
 
       if (!appState) {
         appState = { students: {}, quiz_config: { semestre: "S1", colonne: "activite", max_essais: 3 } };
@@ -578,7 +573,12 @@
       if (!eleve) return;
 
       const allQuizzes = getConfiguredQuizzes();
-      const quizKey = event.data.quizId || event.data.quizKey || activeQuizKey || (allQuizzes.find((q) => q.active)?.key) || "systeme";
+      const rawId = String(d.quizKey || d.quizId || "").trim();
+      const matchedByLink = rawId
+        ? allQuizzes.find((q) => q.key === rawId || (q.lien_quiz && q.lien_quiz.includes(rawId)))
+        : null;
+
+      const quizKey = (matchedByLink && matchedByLink.key) || activeQuizKey || (allQuizzes.find((q) => q.active)?.key) || "systeme";
       const quizObj = allQuizzes.find((q) => q.key === quizKey) || {
         key: quizKey,
         semestre: (appState.quiz_config && appState.quiz_config.semestre) || "S1",
@@ -586,12 +586,28 @@
         max_essais: (appState.quiz_config && appState.quiz_config.max_essais) || 3
       };
 
-      const noteObtenue = Math.max(0, Math.min(20, parseFloat(event.data.note) || 0));
+      const rawNote = d.note !== undefined ? d.note : d.score;
+      let noteObtenue = parseFloat(rawNote);
+      if (Number.isNaN(noteObtenue)) return;
+
+      const maxScore = parseFloat(d.maxScore);
+      if (!Number.isNaN(maxScore) && maxScore > 0 && maxScore !== 20) {
+        noteObtenue = (noteObtenue / maxScore) * 20;
+      }
+      noteObtenue = Math.max(0, Math.min(20, +noteObtenue.toFixed(2)));
+
+      // Anti-doublon si le quiz émet deux événements identiques à la suite
+      const signature = `${eleve.matricule}:${quizKey}:${noteObtenue}`;
+      const nowMs = Date.now();
+      if (signature === lastRecordedSignature && nowMs - lastRecordedTime < 3000) return;
+      lastRecordedSignature = signature;
+      lastRecordedTime = nowMs;
+
       if (!eleve.quiz_essais_by_quiz || typeof eleve.quiz_essais_by_quiz !== "object") {
         eleve.quiz_essais_by_quiz = {};
       }
       const essais = Array.isArray(eleve.quiz_essais_by_quiz[quizKey])
-        ? eleve.quiz_essais_by_quiz[quizKey]
+        ? [...eleve.quiz_essais_by_quiz[quizKey]]
         : (quizKey === "systeme" && Array.isArray(eleve.quiz_essais) ? [...eleve.quiz_essais] : []);
 
       if (essais.length < quizObj.max_essais) {
@@ -621,7 +637,6 @@
       if (e.key === "Enter") { e.preventDefault(); seConnecterEleve(); }
     });
 
-    // ✅ Au chargement : afficher l'avertissement si on est en file://
     window.addEventListener("DOMContentLoaded", afficherAvertissementProtocol);
   </script>
 </body>
