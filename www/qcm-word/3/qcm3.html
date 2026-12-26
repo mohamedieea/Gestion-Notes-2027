@@ -138,6 +138,69 @@
 
 <div id="fullscreen-no" onClick="fullScreenMain();" ></div>
 
+<!-- QUIZ_BRIDGE_START -->
+<script>
+(function () {
+  if (window.__quizBridgeInstalled) return;
+  window.__quizBridgeInstalled = true;
+
+  let lastSignature = "";
+
+  function getQuizId() {
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    const idx = parts.findIndex((p) => p.startsWith("qcm-"));
+    if (idx !== -1) return parts.slice(idx, idx + 2).join("/");
+    return parts.slice(-2).join("/") || document.title || "quiz";
+  }
+
+  function sendCompleted(score, maxScore = 20, extra = {}) {
+    const payload = {
+      type: "QUIZ_COMPLETED",
+      quizId: getQuizId(),
+      score: Number(score),
+      maxScore: Number(maxScore),
+      completedAt: new Date().toISOString(),
+      ...extra,
+    };
+    const sig = JSON.stringify(payload);
+    if (sig === lastSignature) return;
+    lastSignature = sig;
+
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, "*");
+      }
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(payload, "*");
+      }
+    } catch (e) {
+      console.warn("Bridge postMessage error:", e);
+    }
+  }
+
+  window.__sendQuizCompleted = sendCompleted;
+
+  function scanScore() {
+    const text = (document.body && document.body.innerText) || "";
+    if (!/score|note|résultat|bilan|terminé/i.test(text)) return;
+    const m = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/);
+    if (m) {
+      sendCompleted(
+        parseFloat(m[1].replace(",", ".")),
+        parseFloat(m[2].replace(",", ".")) || 20,
+        { source: "dom" }
+      );
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", function () {
+    if (!document.body) return;
+    const obs = new MutationObserver(scanScore);
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+})();
+</script>
+<!-- QUIZ_BRIDGE_END -->
 </body>
 
 <!-- Mirrored from infotc.6te.net/chapitre3/qcm/3/qcm3.html by HTTrack Website Copier/3.x [XR&CO'2014], Tue, 31 Oct 2023 19:29:34 GMT -->

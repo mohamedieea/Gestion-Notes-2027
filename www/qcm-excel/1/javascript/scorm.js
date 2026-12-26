@@ -632,3 +632,32 @@ function escapeSco(unsafe){
 	
 }
 
+
+/* QUIZ_SCORM_BRIDGE_START */
+(function () {
+  if (typeof window === "undefined" || window.__scormBridgeHooked) return;
+  window.__scormBridgeHooked = true;
+
+  function hookScormFn(name) {
+    const fn = window[name];
+    if (typeof fn !== "function") return;
+    window[name] = function () {
+      const res = fn.apply(this, arguments);
+      try {
+        const rawScore =
+          (window.API && window.API.GetValue && window.API.GetValue("cmi.core.score.raw")) ??
+          window.score ??
+          null;
+        if (rawScore !== null && rawScore !== "" && typeof window.__sendQuizCompleted === "function") {
+          window.__sendQuizCompleted(rawScore, 20, { source: name });
+        }
+      } catch (e) {}
+      return res;
+    };
+  }
+
+  window.addEventListener("load", function () {
+    ["LMSFinish", "Commit", "LMSCommit", "doLMSFinish", "doLMSCommit"].forEach(hookScormFn);
+  });
+})();
+/* QUIZ_SCORM_BRIDGE_END */
