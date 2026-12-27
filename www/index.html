@@ -405,6 +405,47 @@
             <div class="py-tp-extra-stations" id="py-tp-extra-container"></div>
           </div>
 
+<div id="tp-penalty-panel" style="margin:12px 0;padding:15px;background:#eff6ff;border:1px solid #93c5fd;border-radius:9px">
+  <h3 style="margin:0 0 9px">Notes individuelles et retraits de points</h3>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+    <label>Élève<br><select id="tp-pen-eleve" style="min-width:240px;padding:7px"></select></label>
+    <label>Note initiale /20<br><input id="tp-pen-base" type="number" min="0" max="20" step="0.25" style="width:90px;padding:7px"></label>
+    <label>Cible note<br><select id="tp-pen-target" style="padding:7px">
+      <option value="cc3_tp">CC3 + TP (défaut)</option>
+      <option value="cc1">CC1</option>
+      <option value="cc2">CC2</option>
+      <option value="cc3">CC3</option>
+      <option value="tp">TP</option>
+      <option value="all">Toutes les notes (CC1, CC2, CC3, TP)</option>
+    </select></label>
+    <label>Ajustement (retrait / bonus)<br><select id="tp-pen-deduction" style="padding:7px">
+      <option value="0">0 point</option>
+      <option value="-0.5">-0.5 point</option>
+      <option value="-0.75">-0.75 point</option>
+      <option value="-1">-1 point</option>
+      <option value="-1.25">-1.25 points</option>
+      <option value="-1.5">-1.5 points</option>
+      <option value="-2">-2 points</option>
+      <option value="-2.25">-2.25 points</option>
+      <option value="-2.5">-2.5 points</option>
+      <option value="-3">-3 points</option>
+      <option value="0.5">+0.5 point</option>
+      <option value="0.75">+0.75 point</option>
+      <option value="1">+1 point</option>
+      <option value="1.25">+1.25 points</option>
+      <option value="1.5">+1.5 points</option>
+      <option value="2">+2 points</option>
+      <option value="2.25">+2.25 points</option>
+      <option value="2.5">+2.5 points</option>
+      <option value="3">+3 points</option>
+      <option value="custom">Personnalisé...</option>
+    </select><input id="tp-pen-custom-adj" type="number" step="0.25" placeholder="+/- val" style="width:82px;padding:7px;margin-left:6px;display:none"></label>
+    <strong>Note finale : <span id="tp-pen-final">—</span>/20</strong>
+    <button type="button" id="tp-pen-save" data-pin-guard="1" style="padding:9px 15px;background:#166534;color:white;border:0;border-radius:6px">🔒 Confirmer la note de cet élève</button>
+  </div>
+  <p id="tp-pen-status" role="status" style="margin:7px 0 0"></p>
+  <small>Chaque élève possède sa propre note et son propre retrait. Aucune autre note n’est modifiée.</small>
+</div>
           <div class="py-tp-bottom-panel">
             <div class="py-tp-ctrl-box">
               <div class="py-tp-ctrl-row">
@@ -764,6 +805,7 @@
   <script src="js/data.js"></script>
   <script src="js/functions.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/tp-penalites.js" defer></script>
   <script src="js/maj-postes.js"></script>
   <script src="js/alertes-parents.js"></script>
 
