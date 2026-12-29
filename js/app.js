@@ -376,12 +376,9 @@ class AppController {
       this.selectedCahierStudentNums.clear();
       const recordedNums = Array.isArray(latest.absents_nums) ? latest.absents_nums : [];
 
-      recordedNums.forEach((num) => {
-        this.selectedCahierStudentNums.add(num);
-        const stu = students[num - 1];
-        if (stu && latest.date) {
-          stu.absences = stu.absences || [];
-          if (!stu.absences.includes(latest.date)) stu.absences.push(latest.date);
+      students.forEach((stu, i) => {
+        if ((stu.absences || []).includes(latest.date)) {
+          this.selectedCahierStudentNums.add(i + 1);
         }
       });
 
@@ -1157,6 +1154,7 @@ class AppController {
     tbody.querySelectorAll(".btn-del-journal").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = Number(btn.dataset.id);
+        if (!confirm("Supprimer cette séance ?")) return;
         this.store.state.cahier_journal = this.store.state.cahier_journal.filter((x) => x.id !== id);
         this.store.save();
         this.syncCahierDateMode();
