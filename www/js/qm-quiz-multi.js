@@ -162,10 +162,12 @@
   function updateStatus() {
     const p = mergeProfile(quizMap[current], state[current]);
     state[current] = p;
+    document.querySelectorAll('#qm-list button[data-qid]').forEach(b =>
+      b.classList.toggle('qm-on', state[b.dataset.qid]?.active === true)
+    );
     const statusEl = el('qm-status');
     if (statusEl) {
-      statusEl.textContent =
-        (p.active ? '🟢 Activé' : '🔴 Masqué') + ' | ' + current + ' | ' + p.lien;
+      statusEl.textContent = 'Réglages de : ' + quizMap[current].name + (p.active ? ' — 🟢 activé' : ' — 🔴 masqué');
     }
     const sysBtn = document.querySelector('#qm-list button[data-qid="systeme"]');
     if (sysBtn && state.systeme?.titre) {
@@ -265,13 +267,13 @@
     const box = document.createElement('div');
     box.id = 'qm-box';
     box.innerHTML =
-      '<h3>📚 Catalogue des 13 quiz</h3><div id="qm-list"></div><p id="qm-status"></p>' +
+      '<h3>📚 Choisissez un quiz</h3><p class="qm-note">Point vert : quiz activé. Modifiez ses réglages, puis enregistrez.</p><div id="qm-list"></div><p id="qm-status"></p>' +
       '<div class="qm-actions">' +
       '<button type="button" id="qm-save" class="btn-primary">🔒 💾 Enregistrer les 13 quiz (Supabase)</button>' +
       '<button type="button" id="qm-preview" class="btn-outline">👁️ Ouvrir le quiz sélectionné</button>' +
-      '</div>' +
-      '<p class="qm-note">Cette sauvegarde est indépendante du bouton historique. La page élève et le calcul des résultats doivent aussi être adaptés pour exploiter les 13 quiz.</p>';
+      '</div>';
     card.insertBefore(box, form);
+    card.appendChild(box.querySelector('.qm-actions'));
 
     const list = el('qm-list');
     for (const q of quizzes) {
@@ -280,7 +282,15 @@
       b.dataset.qid = q.id;
       b.textContent = q.name;
       b.addEventListener('click', () => select(q.id));
-      list.appendChild(b);
+      const nom = q.id.startsWith('word') ? 'Word' : q.id.startsWith('excel') ? 'Excel' : 'Système';
+      let groupe = list.querySelector('[data-groupe="' + nom + '"]');
+      if (!groupe) {
+        list.insertAdjacentHTML('beforeend', '<div class="qm-groupe" data-groupe="' + nom + '"><strong>' + nom + '</strong></div>');
+        groupe = list.lastElementChild;
+      }
+      if (nom !== 'Système') b.textContent = 'Quiz ' + q.id.split('-')[1];
+      b.title = q.name;
+      groupe.appendChild(b);
     }
 
     const old = form.querySelector('button[type="submit"]');
