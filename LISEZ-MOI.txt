@@ -1,5 +1,0 @@
-Version sans Correction IA.
-Nouveau panneau dans Suivi Pratique (Postes TP) : note initiale et retrait 0/-1/-2 independants par eleve. Confirmation avant chaque enregistrement.
-Copier index.html et js/tp-penalites.js dans le projet existant. Les autres fichiers sont copies pour reference, mais ne remplacent pas les fichiers plus recents du depot.
-Sauvegarde via DataStore.saveAndSync, necessite Supabase fonctionnel. Testez sur une copie des donnees.
-La note finale est inscrite dans cc3 et tp comme le fait deja la saisie TP existante. Les details base/retrait sont stockes dans tp_penalites par semestre sur chaque eleve.
