@@ -805,19 +805,6 @@
     window.addEventListener("DOMContentLoaded", afficherAvertissementProtocol);
   </script>
 <script src="js/eleve-secure.js"></script>
-<script>
-(async () => {
-  const HASH = "2026";
-  const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))]
-    .map(b => b.toString(16).padStart(2, "0")).join("");
-  document.body.style.display = "none";
-  while (sessionStorage.getItem("classe") !== HASH) {
-    const p = prompt("Mot de passe de la classe :");
-    if (p === null) return;
-    if (await sha(p.trim()) === HASH) sessionStorage.setItem("classe", HASH);
-  }
-  document.body.style.display = "";
-})();
-</script>
+
 </body>
 </html>
