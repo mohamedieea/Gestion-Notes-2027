@@ -65,7 +65,7 @@
       <p style="color:#64748b; font-size:0.9rem;">Lycée Ibn Al-Yassamine | Année 2026/2027</p>
       <div style="text-align:left; margin:16px 0;">
         <label style="font-weight:600;">Code Massar (Mot de passe) :</label>
-        <input type="text" id="massar-input" class="input-field" placeholder="Ex: C171058699" autocomplete="off" />
+        <input type="text" id="massar-input" class="input-field" placeholder="Ex: S171058599" autocomplete="off" />
       </div>
       <button class="btn btn-blue" style="width:100%;" onclick="seConnecterEleve()">Entrer</button>
       <p id="login-status" style="color:#dc2626; font-weight:600; margin-top:12px;"></p>
@@ -805,5 +805,19 @@
     window.addEventListener("DOMContentLoaded", afficherAvertissementProtocol);
   </script>
 <script src="js/eleve-secure.js"></script>
+<script>
+(async () => {
+  const HASH = "2026";
+  const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+  document.body.style.display = "none";
+  while (sessionStorage.getItem("classe") !== HASH) {
+    const p = prompt("Mot de passe de la classe :");
+    if (p === null) return;
+    if (await sha(p.trim()) === HASH) sessionStorage.setItem("classe", HASH);
+  }
+  document.body.style.display = "";
+})();
+</script>
 </body>
 </html>
