@@ -88,6 +88,7 @@
       </div>
 
       <div class="notes-bar" id="st-notes-bar"></div>
+      <a href="jeux.html" style="display:inline-block;margin:8px 0;color:#6ee7b7">🎮 Jeux éducatifs</a>
       <div id="eval-status-zone"></div>
       <div class="quiz-grid" id="quiz-list-zone"></div>
 
@@ -421,6 +422,7 @@
           if (!Array.isArray(essais) || !essais.length) return;
 
           const col = q.colonne || "activite";
+          if (col === "activite") return; // les points d’Activité sont validés par le professeur
           if (!byCol[col]) byCol[col] = { sum: 0, count: 0 };
           essais.forEach((v) => {
             const num = parseFloat(v);
@@ -491,8 +493,8 @@
         `Classe : ${currentClass} | Code Massar : ${currentStudent.matricule} | Semestre : ${semRef}`;
 
       const cols = [
-        { k: "cc1", l: "C1" }, { k: "cc2", l: "C2" }, { k: "activite", l: "Activité" },
-        { k: "cahier", l: "Cahier" }, { k: "cc3", l: "C3 (TP1)" }, { k: "cc4", l: "C4 (TP2)" }
+        { k: "cc1", l: "Contrôle 1" }, { k: "cc2", l: "Contrôle 2" }, { k: "activite", l: "Activité" },
+        { k: "cahier", l: "Bonus" }, { k: "cc3", l: "Contrôle 3" }, { k: "cc4", l: "Contrôle 4" }
       ];
       document.getElementById("st-notes-bar").innerHTML = cols.map((c) => `
         <div class="note-pill"><small>${c.l}</small><strong>${notes[c.k] !== "" && notes[c.k] !== undefined ? notes[c.k] : "-"}</strong></div>
@@ -786,7 +788,7 @@
       const { error } = await window.supabaseClient.rpc("ajouter_essai_quiz", {
         p_matricule: eleve.matricule, p_quiz: quizKey, p_note: noteObtenue,
         p_sem: sem, p_col: col,
-        p_moyenne: (eleve.notes[sem] && eleve.notes[sem][col]) ?? noteObtenue
+        p_moyenne: (eleve.notes[sem] && eleve.notes[sem][col]) ?? (col === "activite" ? 12 : noteObtenue)
       });
       if (error) alert("Note non enregistrée : " + error.message);
     }
@@ -806,6 +808,8 @@
     window.addEventListener("DOMContentLoaded", afficherAvertissementProtocol);
   </script>
 <script src="js/eleve-secure.js"></script>
+<script src="js/quiz-auto.js"></script>
 <script src="js/observation.js"></script>
+<script src="js/quiz-points.js"></script>
 </body>
 </html>
