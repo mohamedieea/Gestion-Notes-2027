@@ -25,6 +25,7 @@
   }
   // étoile retirée : rend ce qui n'est plus dû
   function restituer(s, sem) {
+    if (window.semestreVerrouille?.(sem)) return;
     [...(s.prelevements || [])].filter((x) => x.sem === sem).reverse().forEach((x) => {
       if (solde(s, sem) > 0) remettre(s, x, Math.min(x.pts, solde(s, sem)));
     });
@@ -38,22 +39,35 @@
   const POSITIF = ["cc1", "cc2", ...AUTRES]; // le bonus positif peut monter les 4 contrôles
   const PLANCHER = { activite: 10, cc3: 9, cc4: 9 };
   const quart = (v) => Math.floor(v * 4 + 1e-6) / 4;
-  // bonus positif : Activité d'abord si elle est en retard, puis toujours la note la plus basse
+  const REGLES = [["act", "Activité : limite", 16], ["ctrl", "Points max par contrôle", 3], ["gain", "Hausse max de la moyenne", 2],
+    ["plafond", "Moyenne max avec bonus", 14], ["seuil", "Élève en difficulté : moyenne à atteindre", 10], ["ctrlFaible", "En difficulté : max par contrôle", 6],
+    ["etoile", "Points retirés par nouvelle étoile (2, 3, 4…)", 4], ["noir", "Liste noire : bonus utilisable au maximum", 0]];
+  const noir = (s) => !!s.listeNoire || (Number(s.etoiles) || 0) >= MAX;
+  const COULEURS = ["", "#a16207", "#c2410c", "#7e22ce", "#dc2626"]; // 1 à 4 étoiles
+  const regles = () => Object.fromEntries(REGLES.map(([k, , d]) => [k, window.app?.store?.state?.config?.regleBonus?.[k] ?? d]));
+  // même formule que l'application (75 % contrôles, 25 % Activité), sans la colonne bonus
+  const moyenne = (n) => {
+    const c = POSITIF.filter((k) => k in n).map((k) => n[k]), m = c.reduce((a, b) => a + b, 0) / c.length;
+    return !c.length ? n.activite ?? 0 : "activite" in n ? m * 0.75 + n.activite * 0.25 : m;
+  };
+  const notesDe = (s, sem) => Object.fromEntries(["activite", ...POSITIF].map((c) => [c, note(s, sem, c)]).filter(([, v]) => v !== null));
+  // bonus positif, limité ; les limites comptent aussi les distributions déjà faites
   function ajouter(s, sem, lot) {
-    let reste = quart(disponible(s, sem));
-    const notes = {};
-    ["activite", ...POSITIF].forEach((c) => { const v = note(s, sem, c); if (v !== null) notes[c] = v; });
-    const gains = {};
-    const monter = (c, pas) => { notes[c] += pas; gains[c] = (gains[c] || 0) + pas; reste -= pas; };
-    if ("activite" in notes) {
-      const cible = Math.min(20, Math.max(notes.activite, ...POSITIF.filter((c) => c in notes).map((c) => notes[c])));
-      const pas = quart(Math.min(reste, cible - notes.activite));
-      if (pas > 0) monter("activite", pas);
-    }
-    while (reste >= 0.25) {
-      const c = Object.keys(notes).filter((k) => notes[k] <= 19.75).sort((a, b) => notes[a] - notes[b])[0];
+    const R = regles(), notes = notesDe(s, sem), gains = {};
+    const origine = Object.fromEntries(Object.entries(notes).map(([c, v]) => [c, v - donnes(s, sem, c)]));
+    const moy0 = moyenne(origine), faible = moy0 < R.seuil, fort = moy0 >= R.plafond;
+    let max = Math.min(R.plafond, moy0 + R.gain);
+    if (faible) max = Math.max(R.seuil, max);
+    if (fort) max = 20;
+    let reste = quart(Math.min(disponible(s, sem), noir(s) ? R.noir : Infinity));
+    const peut = (c) => notes[c] <= 19.75 && moyenne({ ...notes, [c]: notes[c] + 0.25 }) <= max + 1e-9;
+    const monter = (c) => { notes[c] += 0.25; gains[c] = (gains[c] || 0) + 0.25; reste -= 0.25; };
+    while (reste >= 0.25 && "activite" in notes && notes.activite + 0.25 <= R.act && peut("activite")) monter("activite");
+    const limite = faible ? R.ctrlFaible : R.ctrl;
+    while (!fort && reste >= 0.25) {
+      const c = POSITIF.filter((k) => k in notes && peut(k) && notes[k] - origine[k] + 0.25 <= limite).sort((a, b) => notes[a] - notes[b])[0];
       if (!c) break;
-      monter(c, 0.25);
+      monter(c);
     }
     Object.entries(gains).forEach(([c, pts]) => {
       ecrire(s, sem, c, notes[c]);
@@ -119,22 +133,47 @@
     const tab = el("table", { style: "border-collapse:collapse" });
     [entetes, ...lignes].forEach((l, i) => {
       const tr = el("tr");
-      l.forEach((v) => tr.append(el(i ? "td" : "th", { textContent: v, style: "border:1px solid #ccc;padding:4px 8px" })));
+      l.forEach((v) => tr.append(el(i ? "td" : "th", { textContent: v, style: "border:1px solid #ccc;padding:4px 8px;white-space:nowrap" + (String(v).includes("→") ? ";background:#fef9c3;font-weight:600" : "") })));
       tab.append(tr);
     });
     boite.append(el("h3", { textContent: titre }), lignes.length ? tab : el("p", { textContent: "Aucune modification." }));
-    if (valider && lignes.length) boite.append(el("button", { type: "button", textContent: "✅ Valider", onclick: () => { fond.remove(); valider(); } }));
+    if (valider && lignes.length) boite.append(el("button", { type: "button", textContent: "✅ Valider", onclick: () => {
+      fond.remove();
+      document.getElementById("btn-export-json")?.click(); // copie de sécurité avant de modifier
+      valider();
+    } }));
+    if (valider && lignes.length && window.XLSX) boite.append(el("button", { type: "button", textContent: "📊 Exporter en Excel", onclick: () => {
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet([entetes, ...lignes]), "Apercu");
+      window.XLSX.writeFile(wb, "apercu-bonus.xlsx");
+    } }));
     boite.append(el("button", { type: "button", textContent: "Fermer", onclick: () => fond.remove() }));
     fond.append(boite); document.body.append(fond);
   }
   const NOMS = { activite: "Activité", cc1: "CC1", cc2: "CC2", cc3: "CC3", cc4: "CC4" };
-  function apercu(classe, sem, valider) {
+  function apercu(classe, sem, valider, refaire) {
     const copie = JSON.parse(JSON.stringify(classe));
+    if (refaire) annuler(copie, sem);
     distribuer(copie, sem, 0);
-    const lignes = copie.map((s, i) => [s.nom, Object.keys(NOMS).filter((c) => note(s, sem, c) !== note(classe[i], sem, c))
-      .map((c) => `${NOMS[c]} : ${note(classe[i], sem, c)} → ${note(s, sem, c)}`).join(" ; ")]).filter((l) => l[1]);
-    tableau(`Aperçu de la distribution (${sem})`, ["Élève", "Changements"], lignes, valider);
+    // toute la classe : chaque note avant → après ; élèves étoilés en tête
+    const avantApres = (a, b) => a === b ? (a ?? "—") : `${a} → ${b}`;
+    const moy = (x) => Object.keys(notesDe(x, sem)).length ? moyenne(notesDe(x, sem)).toFixed(2) : null;
+    const lignes = classe.map((s, i) => [s.nom, (noir(s) ? "⚫" : "") + "⭐".repeat(Number(s.etoiles) || 0), Math.round(solde(s, sem) * 100) / 100,
+      ...Object.keys(NOMS).map((c) => avantApres(note(s, sem, c), note(copie[i], sem, c))),
+      avantApres(moy(s), moy(copie[i]))]).sort((a, b) => b[1].length - a[1].length);
+    tableau(`Aperçu avant validation (${sem}) : rien n’est encore modifié`,
+      ["Élève", "Étoiles", "Solde", ...Object.values(NOMS), "Moyenne"], lignes, valider);
   }
+  const aide = () => tableau("Comment distribuer les bonus", ["Étapes"], [
+    "1. Choisissez la classe et le semestre (S1 ou S2).",
+    "2. Vérifiez les notes, les bonus et les étoiles.",
+    "3. Si besoin, cliquez sur « Activité : base 12 » avant la distribution.",
+    "4. Cliquez sur « Distribuer les bonus » : un aperçu s’affiche, rien n’est encore modifié.",
+    "5. Solde = bonus − points bloqués par les étoiles + retraits appliqués − points distribués.",
+    "6. Solde positif : l’Activité d’abord, puis les notes les plus basses, dans les limites de « ⚙️ Réglages ».",
+    "7. Solde négatif : Activité jusqu’à 10, puis Contrôles 3 et 4 jusqu’à 9.",
+    "8. Cliquez sur « Valider ». En cas d’erreur : « Annuler la distribution ».",
+  ].map((x) => [x]));
   function historique(classe, sem) {
     const lignes = classe.flatMap((s) => [["+", s.distributions], ["−", s.prelevements]].flatMap(([signe, liste]) =>
       (liste || []).filter((d) => d.sem === sem && d.pts > 0).map((d) => [d.lot, s.nom, NOMS[d.ctrl] || d.ctrl, signe + d.pts])));
@@ -153,7 +192,8 @@
 
     function badges() {
       section.querySelectorAll(".pp-el").forEach((j) => {
-        const n = Number(trouver(j.dataset.mat)?.etoiles) || 0, vu = j.querySelector(".pp-etoiles");
+        const s = trouver(j.dataset.mat), n = Number(s?.etoiles) || 0, vu = j.querySelector(".pp-etoiles");
+        j.style.background = s && noir(s) ? "#000" : COULEURS[n] || "";
         const texte = "★".repeat(n);
         if (vu && vu.textContent === texte) return;
         vu?.remove();
@@ -174,6 +214,7 @@
       ["S1", "S2"].forEach((x) => sem.append(el("option", { value: x, textContent: x })));
       const classeActive = () => app.store.getClassStudents(document.getElementById("pp-cls").value);
       const autoriser = () => {
+        if (window.semestreVerrouille?.(sem.value)) { app.showToast("🔒 Semestre verrouillé."); return false; }
         if (!autorise) autorise = window.prompt("Mot de passe TP :") === String(app.store.state.config?.password_tp || "2412");
         if (!autorise) app.showToast("❌ Mot de passe TP incorrect.");
         return autorise;
@@ -205,6 +246,28 @@
         app.showToast(defaire ? (r ? "Distribution annulée." : "Rien à annuler.") : `${r} élève(s) : notes mises à jour.`);
         fermer();
       };
+      const panneau = el("div", { style: "flex-basis:100%;display:none;gap:8px;flex-wrap:wrap;align-items:center" });
+      const champs = REGLES.map(([k, texte]) => {
+        const i = el("input", { type: "number", min: 0, max: 20, step: 0.25, style: "width:70px", onchange: () => {
+          const v = num(i.value);
+          if (v !== null && v >= 0 && v <= 20 && autoriser()) {
+            app.store.state.config.regleBonus = { ...regles(), [k]: v };
+            app.store.save();
+          }
+          i.value = regles()[k];
+        } });
+        panneau.append(el("label", { textContent: `${texte} ` }));
+        panneau.lastChild.append(i);
+        return [k, i];
+      });
+      const reglages = () => {
+        champs.forEach(([k, i]) => { i.value = regles()[k]; });
+        panneau.style.display = panneau.style.display === "none" ? "flex" : "none";
+      };
+      panneau.append(el("button", { type: "button", textContent: "🔁 Refaire la dernière distribution", onclick: () => {
+        const k = sem.value, classe = classeActive();
+        if (autoriser()) apercu(classe, k, () => { annuler(classe, k); executer(false, k); }, true);
+      } }));
       const remiseZero = () => {
         const k = sem.value;
         if (!autoriser() || !window.confirm(`Mettre à 0 l’Activité (${k}) de TOUS les élèves de la classe ?`)) return;
@@ -218,8 +281,10 @@
         el("button", { type: "button", textContent: "0️⃣ Activité à zéro", onclick: remiseZero }),
         el("button", { type: "button", textContent: "🎁 Distribuer les bonus", onclick: () => lancer(false) }),
         el("button", { type: "button", textContent: "↩ Annuler la distribution", onclick: () => lancer(true) }),
+        el("button", { type: "button", textContent: "⚙️ Réglages", onclick: reglages }),
+        el("button", { type: "button", textContent: "❓ Aide", onclick: aide }),
         el("button", { type: "button", textContent: "📜 Historique", onclick: () => historique(classeActive(), sem.value) }),
-        zone);
+        zone, panneau);
     }
 
     function ouvrir(mat) {
@@ -227,20 +292,20 @@
       const s = trouver(mat);
       if (!s) return;
       const sem = semestre, classe = app.store.getClassStudents(document.getElementById("pp-cls").value);
-      const n = Number(s.etoiles) || 0, actuel = s.notes?.[sem]?.cahier ?? "";
+      const n = Number(s.etoiles) || 0, actuel = s.notes?.[sem]?.cahier ?? "", parEtoile = regles().etoile;
       boite = el("div", { style: "position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:9999;width:min(420px,94vw);background:#fff;color:#0f172a;border:2px solid #14324a;border-radius:12px;padding:12px;box-shadow:0 8px 30px #0005;text-align:center" });
       const mdp = el("input", { type: "password", placeholder: "Mot de passe TP", hidden: autorise });
       const motif = el("select");
       ["Bavardage", "Téléphone", "Déplacement sans autorisation", "Manque de respect", "Usage interdit du poste", "Autre"].forEach((m) => motif.append(el("option", { textContent: m, value: m })));
       const historique = el("ul", { style: "text-align:left;max-height:110px;overflow:auto;margin:6px 0" });
       (s.perturbations || []).forEach((p) => historique.append(el("li", { textContent: `${p.date} : ${p.motif} (−${p.points ?? RETRAIT}${(p.prel || []).map((x) => `, ${x.pts} pris sur ${RETRAIT_SUR[x.ctrl]}`).join("")})` })));
-      const points = el("input", { type: "number", min: RETRAIT, max: 20, step: 0.25, value: RETRAIT, readOnly: n === 0, style: "width:80px" });
+      const points = el("input", { type: "number", min: parEtoile, max: 20, step: 0.25, value: parEtoile, readOnly: n === 0, style: "width:80px" });
       const changer = (pas) => {
         if (!permis(mdp)) return;
         const nouveau = Math.min(MAX, Math.max(0, n + pas));
         if (nouveau === n) return;
-        const retrait = n === 0 ? RETRAIT : num(points.value);
-        if (pas > 0 && (retrait === null || retrait < RETRAIT || retrait > 20)) return app.showToast(`Points à retirer : de ${RETRAIT} à 20.`);
+        const retrait = n === 0 ? parEtoile : num(points.value);
+        if (pas > 0 && (retrait === null || retrait < parEtoile || retrait > 20)) return app.showToast(`Points à retirer : de ${parEtoile} à 20.`);
         s.etoiles = nouveau;
         s.perturbations = s.perturbations || [];
         if (pas > 0) {
@@ -264,8 +329,16 @@
       const choixSem = el("select");
       ["S1", "S2"].forEach((x) => choixSem.append(el("option", { value: x, textContent: x })));
       choixSem.value = sem; choixSem.onchange = () => { semestre = choixSem.value; ouvrir(mat); };
+      const liste = el("button", { type: "button", style: "display:block;margin:6px auto;padding:8px 14px;color:#fff;background:" + (noir(s) ? "#15803d" : "#000"),
+        textContent: noir(s) ? "✅ Retirer de la liste noire" : "⚫ Mettre sur la liste noire", onclick: () => {
+          if (!permis(mdp)) return;
+          if (n >= MAX) return app.showToast("5 étoiles : retirez d’abord une étoile.");
+          if (!window.confirm(`${s.listeNoire ? "Retirer" : "Mettre"} ${s.nom} ${s.listeNoire ? "de" : "sur"} la liste noire ?`)) return;
+          s.listeNoire = !s.listeNoire;
+          app.store.save(); ouvrir(mat); badges();
+        } });
       boite.append(
-        el("b", { textContent: s.nom }),
+        el("b", { textContent: s.nom }), liste,
         el("div", { textContent: "★".repeat(n) + "☆".repeat(MAX - n), style: "font-size:1.8rem;color:#d97706" }),
         el("div", { textContent: `${n} étoile(s) — retirés (${sem}) : ${retires(s, sem)} — bonus cumulé : ${num(actuel) || 0} — disponible : ${solde(s, sem)}` }),
         el("div", {}), 
