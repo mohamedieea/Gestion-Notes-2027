@@ -9,22 +9,6 @@
   const numClasse = (s, i) => s && s.numero_classe !== null && s.numero_classe !== undefined && s.numero_classe !== '' && Number.isInteger(Number(s.numero_classe)) && Number(s.numero_classe) > 0 ? Number(s.numero_classe) : i + 1;
   let current = null, saving = false;
 
-  function choisir(texte) {
-    return new Promise(resolve => {
-      const fond = document.createElement('div');
-      fond.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#0008;display:flex;align-items:center;justify-content:center';
-      const boite = document.createElement('div');
-      boite.style.cssText = 'background:#fff;color:#0f172a;border-radius:12px;padding:16px;max-width:420px;margin:12px';
-      const p = document.createElement('p'); p.textContent = texte; boite.append(p);
-      for (const [valeur, libelle] of [['permuter', 'Permuter les deux'], ['decaler', 'Décaler les suivants'], ['', 'Annuler']]) {
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = libelle; b.dataset.choix = valeur;
-        b.style.cssText = 'margin:4px;padding:9px 14px';
-        b.onclick = () => { fond.remove(); resolve(valeur); };
-        boite.append(b);
-      }
-      fond.append(boite); document.body.append(fond);
-    });
-  }
   function field() {
     let input = $('edit-stu-num-classe');
     if (input) return input;
@@ -159,10 +143,11 @@
         proposed[i] = value;
       }
     } else {
-      // N° libre : seul cet élève change. Décalage proposé seulement si le N° est déjà pris.
-      proposed = list.map((s, j) => j === i ? value : numClasse(s, j));
+      proposed = list.map((s, j) => j < i ? numClasse(s, j) : j === i ? value : numClasse(s, j) + delta);
     }
-    const porteur = permute ? -1 : list.findIndex((s, j) => j !== i && numClasse(s, j) === value);
+    if (proposed.some(n => !Number.isInteger(n) || n < 1) || new Set(proposed).size !== proposed.length) {
+      toast('Décalage impossible : des numéros en double ou invalides subsisteraient.'); return;
+    }
     const newPoste = $('edit-stu-poste')?.value ?? stu.poste ?? '';
     const newSeat = Number($('edit-stu-seat')?.value || stu.seat || 1);
     if (![1, 2].includes(newSeat) || (newPoste && !/^P(?:[1-9]|1\d|2[0-2])$/.test(newPoste))) {
@@ -175,23 +160,10 @@
     if (entered === null) return;
     const pin = String(app.appConfigService?.getConfig?.()?.password_tp || '2412').trim();
     if (entered.trim() !== pin) { toast('Mot de passe incorrect.'); return; }
-    let choix = '';
-    if (porteur >= 0) {
-      if (saving) return;
-      saving = true;
-      choix = await choisir('Le N° Classe ' + value + ' appartient déjà à ' + list[porteur].nom + '. Que voulez-vous faire ?');
-      saving = false;
-      if (!choix) return;
-      if (choix === 'permuter') proposed[porteur] = oldNumber;
-      else proposed = list.map((s, j) => j < i ? numClasse(s, j) : j === i ? value : numClasse(s, j) + delta);
-    }
-    if (proposed.some(n => !Number.isInteger(n) || n < 1) || new Set(proposed).size !== proposed.length) {
-      toast('Décalage impossible : des numéros en double ou invalides subsisteraient.'); return;
-    }
     const autre = list[newAppNum - 1];
     const question = permute
       ? 'Permuter ' + stu.nom + ' (N° App ' + (i + 1) + ', N° Classe ' + oldNumber + ') avec ' + autre.nom + ' (N° App ' + newAppNum + ', N° Classe ' + numClasse(autre, newAppNum - 1) + ') ?\nLes autres numéros ne changent pas.'
-      : 'N° Classe ' + oldNumber + ' → ' + value + (choix === 'permuter' ? ' (échange avec ' + list[porteur].nom + ')' : choix === 'decaler' ? ' avec décalage des suivants' : ' (les autres ne changent pas)') + '. Enregistrer sur Supabase ?';
+      : 'N° Classe ' + oldNumber + ' → ' + value + '.\nDécaler tous les numéros suivants de ' + (delta >= 0 ? '+' : '') + delta + ' et enregistrer sur Supabase ?';
     if (!confirm(question)) return;
     const backup = structuredClone(store.state);
     saving = true;
